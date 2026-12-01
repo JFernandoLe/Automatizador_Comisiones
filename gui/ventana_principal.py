@@ -228,9 +228,9 @@ class VentanaPrincipal:
         self.tab_proceso_total = ttk.Frame(self.notebook, style="Fondo.TFrame")
         self.tab_ingresos = ttk.Frame(self.notebook, style="Fondo.TFrame")
         self.tab_acerca = ttk.Frame(self.notebook, style="Fondo.TFrame")
-        self.notebook.add(self.tab_completo, text="1 · Proceso")
-        self.notebook.add(self.tab_fase2, text="2 · Comisiones y Bonos")
-        self.notebook.add(self.tab_bases_pp, text="3 · Bases PP")
+        self.notebook.add(self.tab_completo, text="1 · Comisiones")
+        self.notebook.add(self.tab_fase2, text="2 · Bonos")
+        self.notebook.add(self.tab_bases_pp, text="3 · Primas")
         self.notebook.add(self.tab_base_anp, text="4 · Base ANP")
         self.notebook.add(self.tab_proceso_total, text="5 · Generar CommiFlow")
         self.notebook.add(self.tab_ingresos, text="6 · Ingresos vs Ventas")
@@ -356,14 +356,14 @@ class VentanaPrincipal:
 
         self.entrada_pc_manuales = crear_selector_multiples(
             contenido,
-            "Acumulado de Comisiones",
+            "Acumulado de Manuales",
             lambda: self._seleccionar_archivos("manuales"),
             lambda: self._seleccionar_carpeta("manuales"),
             ayuda="Uno o varios Excel (.xlsx, .xls o .xlsb), o una carpeta.",
             etiquetas=("requerido",),
         )
         self.frame_pc_manuales_hojas = self._marco_hojas(
-            contenido, "Hojas de Acumulado de Comisiones"
+            contenido, "Hojas de Acumulado de Manuales"
         )
 
         crear_seccion(
@@ -383,30 +383,70 @@ class VentanaPrincipal:
 
         self.entrada_pc_tipo = crear_selector_archivo(
             contenido,
-            "Catálogo Estatus Pólizas",
+            "Catálogo información estatus pólizas",
             lambda: self._seleccionar_archivo("tipo"),
-            ayuda="Archivo Excel.",
+            ayuda="Archivo Excel. Seleccione la hoja «Catálogo VIDA» (se marca sola "
+            "si el archivo la trae).",
             etiquetas=("requerido",),
         )
+        crear_nota(
+            contenido,
+            "Importante: en este catálogo debe quedar seleccionada la hoja "
+            "«Catálogo VIDA». Revise la lista de hojas de abajo.",
+        )
         self.frame_pc_tipo_hojas = self._marco_hojas(
-            contenido, "Hojas de Catálogo Estatus Pólizas"
+            contenido, "Hojas de Catálogo información estatus pólizas"
         )
 
         self.entrada_pc_catalogos = crear_selector_archivo(
             contenido,
-            "Archivo único de Catálogos",
+            "Catálogo MDTR",
             lambda: self._seleccionar_archivo("catalogos"),
             ayuda="Debe incluir las hojas PFPM, CONCEPTOS_VIDA y CONCEPTOS_GMM. "
-            "Se reutiliza en la pestaña 2 (no tiene que cargarlo otra vez).",
+            "Se reutiliza en la pestaña 2 · Bonos (no tiene que cargarlo otra vez).",
             etiquetas=("requerido",),
         )
-        self.frame_pc_catalogos_hojas = self._marco_hojas(contenido, "Hojas de Catálogos")
+        self.frame_pc_catalogos_hojas = self._marco_hojas(
+            contenido, "Hojas de Catálogo MDTR"
+        )
+
+        crear_seccion(
+            contenido,
+            "Comisiones de años anteriores · año completo",
+            "Opcionales. Solo llénelas si quiere las columnas FY de años "
+            "anteriores. Si solo necesita las comisiones del año actual, déjelas "
+            "vacías. Se usan al generar el CommiFlow (pestaña 5) o al ejecutar la "
+            "pestaña 2 · Bonos.",
+        )
+
+        self.entrada_f2_comision_anterior = crear_selector_archivo(
+            contenido,
+            "Base de comisiones FY del año anterior",
+            lambda: self._seleccionar_archivo_fase2("comision_anterior"),
+            ayuda="Enero a diciembre. Misma estructura que Comision Base de CommiFlow "
+            "(Conducto, Mes, TIPO COMISIÓN, Tipo, PROMOTOR, CLAVE, COMISION, PROMOTORIA).",
+            etiquetas=("opcional", "fy"),
+        )
+        self.frame_f2_comision_anterior_hojas = self._marco_hojas(
+            contenido, "Hojas de Comision Base FY del año anterior"
+        )
+
+        self.entrada_f2_comision_dos_anios = crear_selector_archivo(
+            contenido,
+            "Base de comisiones FY de hace dos años",
+            lambda: self._seleccionar_archivo_fase2("comision_dos_anios"),
+            ayuda="Enero a diciembre. Misma estructura que Comision Base de CommiFlow.",
+            etiquetas=("opcional", "fy"),
+        )
+        self.frame_f2_comision_dos_anios_hojas = self._marco_hojas(
+            contenido, "Hojas de Comision Base FY de hace dos años"
+        )
 
         crear_nota(
             contenido,
             "¿Va a generar el CommiFlow completo? No pulse este botón: siga a la "
-            "pestaña 2. Este botón sirve solo para obtener los reportes VIDA Final "
-            "y GMM Final por separado.",
+            "pestaña 2 · Bonos. Este botón sirve solo para obtener los reportes "
+            "VIDA Final y GMM Final por separado.",
             tipo="info",
         )
         self.boton_proceso_completo = crear_boton_primario(
@@ -429,9 +469,9 @@ class VentanaPrincipal:
         fila = tk.Frame(exterior, bg=COLORES["fondo"])
         fila.pack(fill="x")
         pasos = (
-            ("1", "Proceso", "Cargar"),
-            ("2", "Comisiones y Bonos", "Cargar"),
-            ("3", "Bases PP", "Cargar"),
+            ("1", "Comisiones", "Cargar"),
+            ("2", "Bonos", "Cargar"),
+            ("3", "Primas", "Cargar"),
             ("4", "Base ANP", "Cargar"),
             ("5", "Generar CommiFlow", "Ejecutar"),
             ("6", "Ingresos vs Ventas", "Ejecutar"),
@@ -474,18 +514,20 @@ class VentanaPrincipal:
         crear_encabezado_paso(
             parent,
             1,
-            "Proceso · Bases SAP, comisiones y reporte VIDA / GMM",
-            "Primer paso de CommiFlow. Aquí se cargan las bases del mes y los "
-            "catálogos. Los archivos que elija se guardan y se usan "
+            "Comisiones · Bases SAP, comisiones y reporte VIDA / GMM",
+            "Primer paso de CommiFlow. Aquí se cargan las bases del mes, los "
+            "catálogos y, si las tiene, las bases de comisiones de años "
+            "anteriores. Los archivos que elija se guardan y se usan "
             "automáticamente en la pestaña 5 (Generar CommiFlow).",
-            resultado="Reporte VIDA Final y Reporte GMM Final (insumo de la pestaña 2).",
+            resultado="Reporte VIDA Final y Reporte GMM Final (insumo de la pestaña 2 · Bonos).",
             pasos=(
                 "Seleccione cada archivo o carpeta marcada como Requerido.",
                 "Si un Excel tiene varias hojas, marque las que se deben procesar. "
-                "Con varios archivos de VIDA, GMM o Acumulado se consolidan todas "
-                "las hojas de cada uno.",
-                "Continúe con la pestaña 2. Solo pulse «Ejecutar solo este paso» "
-                "si necesita los reportes VIDA / GMM por separado.",
+                "Con varios archivos de VIDA, GMM o Acumulado de Manuales se "
+                "consolidan todas las hojas de cada uno.",
+                "Opcional: cargue las bases de comisiones FY de años anteriores.",
+                "Continúe con la pestaña 2 · Bonos. Solo pulse «Ejecutar solo este "
+                "paso» si necesita los reportes VIDA / GMM por separado.",
             ),
         )
 
@@ -541,20 +583,21 @@ class VentanaPrincipal:
         crear_encabezado_paso(
             contenido,
             2,
-            "Comisiones y Bonos",
+            "Bonos",
             "Cruza el reporte VIDA / GMM con Distribución Comercial, catálogos y "
-            "Bonos para armar la Comisión Base y los Pagos de Bonos del año "
-            "actual, del año anterior y de hace dos años.",
+            "Bonos para armar los Pagos de Bonos del año actual, del año anterior "
+            "y de hace dos años, junto con la Comisión Base.",
             resultado="Comision.xlsx (Pagos_de_Bonos y Comision Base actual, anterior "
             "y hace dos años).",
             pasos=(
                 "Cargue las referencias y los Bonos del año actual.",
-                "Cargue los archivos de años anteriores con el año COMPLETO "
+                "Cargue los Bonos de años anteriores con el año COMPLETO "
                 "(enero a diciembre), no el acumulado al mes de corte.",
-                "Elija las combinaciones de tablas y continúe con la pestaña 3.",
+                "Elija las combinaciones de tablas y continúe con la pestaña 3 · Primas.",
             ),
             nota="Primera corrida: como aún no existe un CommiFlow de 2025 ni de "
-            "2024, los años anteriores se cargan aquí.",
+            "2024, los Bonos de años anteriores se cargan aquí y las bases de "
+            "comisiones FY en la pestaña 1 · Comisiones.",
         )
 
         crear_seccion(
@@ -579,7 +622,7 @@ class VentanaPrincipal:
             contenido,
             "Archivo de Catálogos",
             lambda: self._seleccionar_archivo_fase2("catalogos"),
-            ayuda="Se llena solo con el Archivo único de Catálogos de la pestaña 1. "
+            ayuda="Se llena solo con el Catálogo MDTR de la pestaña 1 · Comisiones. "
             "Solo cámbielo si quiere usar otro archivo. Debe incluir la hoja PFPM.",
             etiquetas=("requerido", "auto"),
         )
@@ -616,9 +659,9 @@ class VentanaPrincipal:
 
         crear_seccion(
             contenido,
-            "Año anterior · año completo",
-            "Necesarios para llenar las columnas FY del año anterior. Si faltan, "
-            "esas columnas quedan cortadas.",
+            "Años anteriores · año completo",
+            "Necesarios para llenar las columnas FY de Bonos. Si faltan, esas "
+            "columnas quedan cortadas.",
         )
 
         self.entrada_f2_bonos_anterior = crear_selector_archivo(
@@ -633,24 +676,6 @@ class VentanaPrincipal:
             contenido, "Hojas de Bonos FY del año anterior"
         )
 
-        self.entrada_f2_comision_anterior = crear_selector_archivo(
-            contenido,
-            "Base de comisiones FY del año anterior",
-            lambda: self._seleccionar_archivo_fase2("comision_anterior"),
-            ayuda="Enero a diciembre. Misma estructura que Comision Base de CommiFlow "
-            "(Conducto, Mes, TIPO COMISIÓN, Tipo, PROMOTOR, CLAVE, COMISION, PROMOTORIA).",
-            etiquetas=("fy",),
-        )
-        self.frame_f2_comision_anterior_hojas = self._marco_hojas(
-            contenido, "Hojas de Comision Base FY del año anterior"
-        )
-
-        crear_seccion(
-            contenido,
-            "Hace dos años · año completo",
-            "Necesarios para llenar las columnas FY de hace dos años.",
-        )
-
         self.entrada_f2_bonos_dos_anios = crear_selector_archivo(
             contenido,
             "Bonos FY de hace dos años",
@@ -660,17 +685,6 @@ class VentanaPrincipal:
         )
         self.frame_f2_bonos_dos_anios_hojas = self._marco_hojas(
             contenido, "Hojas de Bonos FY de hace dos años"
-        )
-
-        self.entrada_f2_comision_dos_anios = crear_selector_archivo(
-            contenido,
-            "Base de comisiones FY de hace dos años",
-            lambda: self._seleccionar_archivo_fase2("comision_dos_anios"),
-            ayuda="Enero a diciembre. Misma estructura que Comision Base de CommiFlow.",
-            etiquetas=("fy",),
-        )
-        self.frame_f2_comision_dos_anios_hojas = self._marco_hojas(
-            contenido, "Hojas de Comision Base FY de hace dos años"
         )
 
         crear_seccion(
@@ -693,7 +707,7 @@ class VentanaPrincipal:
             contenido,
             "Reporte VIDA Final",
             lambda: self._seleccionar_archivo_fase2("vida"),
-            ayuda="Excel o parquet generado en la pestaña 1.",
+            ayuda="Excel o parquet generado en la pestaña 1 · Comisiones.",
             etiquetas=("opcional", "auto"),
         )
         self.frame_f2_vida_hojas = self._marco_hojas(
@@ -704,7 +718,7 @@ class VentanaPrincipal:
             contenido,
             "Reporte GMM Final",
             lambda: self._seleccionar_archivo_fase2("gmm"),
-            ayuda="Excel o parquet generado en la pestaña 1.",
+            ayuda="Excel o parquet generado en la pestaña 1 · Comisiones.",
             etiquetas=("opcional", "auto"),
         )
         self.frame_f2_gmm_hojas = self._marco_hojas(
@@ -725,7 +739,7 @@ class VentanaPrincipal:
         crear_encabezado_paso(
             contenido,
             3,
-            "Bases PP · Primas pagadas",
+            "Primas · Primas pagadas",
             "Lee las carpetas «Bases de Primas» y arma las tablas de prima pagada "
             "por tipo de producto para el año actual y los dos años anteriores.",
             resultado="Primas.xlsx, hoja Bases PP.",
@@ -896,7 +910,7 @@ class VentanaPrincipal:
         try:
             archivos = listar_excel_primas(carpeta)
         except ValueError as error:
-            messagebox.showerror("Bases PP", str(error))
+            messagebox.showerror("Primas", str(error))
             return
         self.carpetas_pp[periodo] = carpeta
         self.pp_corte[periodo] = detectar_corte_carpeta(archivos)
@@ -962,7 +976,7 @@ class VentanaPrincipal:
     def _usar_excel_otro_mes(self, periodo, tipo_id):
         if not self.carpetas_pp[periodo]:
             messagebox.showinfo(
-                "Bases PP",
+                "Primas",
                 "Primero seleccione la carpeta del mes de corte.",
             )
             return
@@ -1354,7 +1368,7 @@ class VentanaPrincipal:
             "Generar CommiFlow",
             "Ejecuta de una sola vez las pestañas 1 a 4 con los archivos que ya "
             "cargó en cada una. No tiene que volver a seleccionar nada aquí.",
-            resultado=f"{ARCHIVO_CONSOLIDADO.name} con Comisiones y Bonos, Bases PP y "
+            resultado=f"{ARCHIVO_CONSOLIDADO.name} con Comisiones, Bonos, Primas y "
             "Base ANP en hojas separadas.",
             pasos=(
                 "Revise la lista de abajo: todo lo marcado como «Falta» se debe "
@@ -1386,17 +1400,17 @@ class VentanaPrincipal:
         for numero, titulo, detalle in (
             (
                 "1",
-                "Proceso",
+                "Comisiones",
                 "Bases SAP, comisiones y reporte interno VIDA/GMM (sin dejar Excel final).",
             ),
             (
                 "2",
-                "Comisiones y Bonos",
+                "Bonos",
                 "Usa el reporte interno, Bonos y Comision Base del año actual y FY de los dos años anteriores.",
             ),
             (
                 "3",
-                "Bases PP",
+                "Primas",
                 "Genera las tablas de primas del año actual y FY de los dos años anteriores.",
             ),
             (
@@ -1421,6 +1435,29 @@ class VentanaPrincipal:
                 anchor="w"
             )
 
+        crear_seccion(
+            contenido,
+            "Nombre del archivo",
+            "Elija el mes del CommiFlow; con él se arma el nombre sugerido al guardar.",
+        )
+        fila_mes = tk.Frame(contenido, bg=COLORES["fondo"])
+        fila_mes.pack(fill="x", padx=28, pady=(8, 0))
+        ttk.Label(fila_mes, text="Mes").pack(side="left")
+        self.combo_mes_commiflow = ttk.Combobox(
+            fila_mes,
+            state="readonly",
+            values=[MESES_INV[n] for n in range(1, 13)],
+            width=14,
+        )
+        self.combo_mes_commiflow.set(MESES_INV[datetime.now().month])
+        self.combo_mes_commiflow.pack(side="left", padx=(8, 18))
+        self.etiqueta_nombre_commiflow = ttk.Label(fila_mes, style="Muted.TLabel")
+        self.etiqueta_nombre_commiflow.pack(side="left")
+        self.combo_mes_commiflow.bind(
+            "<<ComboboxSelected>>", lambda _e: self._actualizar_nombre_commiflow()
+        )
+        self._actualizar_nombre_commiflow()
+
         self.boton_proceso_total = crear_boton_primario(
             contenido,
             "Generar CommiFlow",
@@ -1442,20 +1479,22 @@ class VentanaPrincipal:
 
         return (
             (
-                "1 · Proceso",
+                "1 · Comisiones",
                 self.tab_completo,
                 (
                     ("Base VIDA", hay(self.archivos.get("vida")), True),
                     ("Base GMM", hay(self.archivos.get("gmm")), True),
                     ("Archivo SAA", hay(self.archivos.get("saa")), True),
-                    ("Acumulado de Comisiones", hay(self.archivos.get("manuales")), True),
+                    ("Acumulado de Manuales", hay(self.archivos.get("manuales")), True),
                     ("Archivo VLSP", hay(self.archivos.get("vlsp")), True),
-                    ("Catálogo Estatus Pólizas", hay(self.archivos.get("tipo")), True),
-                    ("Archivo único de Catálogos", hay(self.archivos.get("catalogos")), True),
+                    ("Catálogo información estatus pólizas", hay(self.archivos.get("tipo")), True),
+                    ("Catálogo MDTR", hay(self.archivos.get("catalogos")), True),
+                    ("Comisiones FY año anterior", hay(self.archivos_fase2.get("comision_anterior")), False),
+                    ("Comisiones FY hace dos años", hay(self.archivos_fase2.get("comision_dos_anios")), False),
                 ),
             ),
             (
-                "2 · Comisiones y Bonos",
+                "2 · Bonos",
                 self.tab_fase2,
                 (
                     ("Distribución Comercial", hay(self.archivos_fase2.get("dist")), True),
@@ -1463,13 +1502,11 @@ class VentanaPrincipal:
                     ("Catálogo de clasificaciones", hay(self.archivos_fase2.get("clasif")), True),
                     ("Bonos", hay(self.archivos_fase2.get("bonos")), True),
                     ("Bonos FY año anterior", hay(self.archivos_fase2.get("bonos_anterior")), False),
-                    ("Comisiones FY año anterior", hay(self.archivos_fase2.get("comision_anterior")), False),
                     ("Bonos FY hace dos años", hay(self.archivos_fase2.get("bonos_dos_anios")), False),
-                    ("Comisiones FY hace dos años", hay(self.archivos_fase2.get("comision_dos_anios")), False),
                 ),
             ),
             (
-                "3 · Bases PP",
+                "3 · Primas",
                 self.tab_bases_pp,
                 (
                     ("Carpeta año actual", hay(self.carpetas_pp.get("actual")), True),
@@ -1582,7 +1619,7 @@ class VentanaPrincipal:
                 "Si lo generó en otra sesión, selecciónelo.",
                 "Pulse «Generar Ingresos vs Ventas».",
             ),
-            nota="Si en las pestañas 2 a 4 cargó los archivos de años anteriores, el "
+            nota="Si en las pestañas 1 a 4 cargó los archivos de años anteriores, el "
             "CommiFlow ya los trae y NO necesita cargar los Excel opcionales.",
         )
 
@@ -1624,7 +1661,7 @@ class VentanaPrincipal:
         crear_seccion(
             contenido,
             "Años anteriores (solo si el CommiFlow no los trae)",
-            "Déjelos vacíos si cargó los años anteriores en las pestañas 2 a 4.",
+            "Déjelos vacíos si cargó los años anteriores en las pestañas 1 a 4.",
         )
         self.entrada_ing_anterior = crear_selector_archivo(
             contenido,
@@ -1837,11 +1874,11 @@ class VentanaPrincipal:
 
         self.entrada_tipo = crear_selector_archivo(
             self.tab_reporte,
-            "Catálogo Estatus Pólizas",
+            "Catálogo información estatus pólizas",
             lambda: self._seleccionar_archivo("tipo"),
         )
         self.frame_tipo_hojas = ttk.LabelFrame(
-            self.tab_reporte, text="Hojas Catálogo Estatus Pólizas"
+            self.tab_reporte, text="Hojas Catálogo información estatus pólizas"
         )
         self.frame_tipo_hojas.pack(fill="x", padx=20, pady=10)
 
@@ -2048,6 +2085,24 @@ class VentanaPrincipal:
 
         setattr(self, attr, llenar_checks(frame, hojas))
         setattr(self, attr_pc, llenar_checks(frame_pc, hojas))
+        if clave == "tipo":
+            self._preseleccionar_hoja(
+                (getattr(self, attr), getattr(self, attr_pc)), "CATALOGO VIDA"
+            )
+
+    @staticmethod
+    def _preseleccionar_hoja(listas_checks, objetivo):
+        def normalizar(texto):
+            texto = " ".join(str(texto).strip().upper().split())
+            for origen, destino in (("Á", "A"), ("É", "E"), ("Í", "I"), ("Ó", "O"), ("Ú", "U")):
+                texto = texto.replace(origen, destino)
+            return texto
+
+        for checks in listas_checks:
+            if not any(normalizar(hoja) == objetivo for hoja, _v in checks):
+                continue
+            for hoja, variable in checks:
+                variable.set(normalizar(hoja) == objetivo)
 
     @staticmethod
     def _mensaje_hojas(frame, texto):
@@ -2092,9 +2147,9 @@ class VentanaPrincipal:
             if varios and clave in ("vida", "gmm", "manuales"):
                 return []
             nombres = {
-                "tipo": "Catálogo Estatus Pólizas",
+                "tipo": "Catálogo información estatus pólizas",
                 "catalogos": "Catálogos",
-                "manuales": "Acumulado de Comisiones",
+                "manuales": "Acumulado de Manuales",
             }
             nombre = nombres.get(clave, clave.upper())
             raise ValueError(
@@ -2383,7 +2438,7 @@ class VentanaPrincipal:
         if self._precargar_reportes_fase2():
             mensaje += (
                 "\n\nLos reportes VIDA Final y GMM Final ya quedaron cargados en "
-                "la pestaña 2 · Comisiones y Bonos."
+                "la pestaña 2 · Bonos."
             )
         messagebox.showinfo("CommiFlow", mensaje)
 
@@ -2626,7 +2681,7 @@ class VentanaPrincipal:
             "CommiFlow",
             "Proceso completo finalizado.\n\n"
             f"Se generó {nombre_final} con las hojas de "
-            "Comisiones y Bonos, Bases PP y Base ANP.\n"
+            "Comisiones, Bonos, Primas y Base ANP.\n"
             "Guarde este archivo; el próximo año es el Excel del año anterior.\n"
             "Los reportes VIDA Final y GMM Final no se conservaron.\n\n"
             "El archivo ya quedó cargado en la pestaña 6 · Ingresos vs Ventas.",
@@ -2647,7 +2702,7 @@ class VentanaPrincipal:
         try:
             entradas, faltantes = self._entradas_bases_pp()
         except ValueError as error:
-            messagebox.showerror("Bases PP", str(error))
+            messagebox.showerror("Primas", str(error))
             return
         if faltantes:
             listado = "\n".join(f"• {item}" for item in faltantes)
@@ -2660,7 +2715,7 @@ class VentanaPrincipal:
                 return
         if not entradas:
             messagebox.showerror(
-                "Bases PP",
+                "Primas",
                 "No hay archivos seleccionados para generar Primas.xlsx.",
             )
             return
@@ -2680,15 +2735,15 @@ class VentanaPrincipal:
         self.root.after(0, lambda: self._set_ejecutando(True))
         self._progreso_global = True
         self._progreso_minimo = 0
-        self.actualizar_estado("Iniciando Bases PP...", 0)
+        self.actualizar_estado("Iniciando Primas...", 0)
         try:
             generar_primas(entradas, actualizar_estado=self.actualizar_estado)
-            self.actualizar_estado("Bases PP completada correctamente", 100, "ok")
+            self.actualizar_estado("Primas completada correctamente", 100, "ok")
             self.root.after(
                 0,
                 lambda: messagebox.showinfo(
                     "CommiFlow",
-                    "Bases PP completada. Se generó Primas.xlsx con la hoja Bases PP.",
+                    "Primas completada. Se generó Primas.xlsx con la hoja Bases PP.",
                 ),
             )
         except Exception as error:
@@ -2780,8 +2835,14 @@ class VentanaPrincipal:
             self._progreso_global = False
             self.root.after(0, lambda: self._set_ejecutando(False))
 
+    def _actualizar_nombre_commiflow(self):
+        self.etiqueta_nombre_commiflow.config(
+            text=f"Nombre: {self._nombre_commiflow_sugerido()}"
+        )
+
     def _nombre_commiflow_sugerido(self):
-        mes = int(self.mes_corte_ingresos.get() or datetime.now().month)
+        mes = MESES.get((self.combo_mes_commiflow.get() or "").strip().lower())
+        mes = mes or datetime.now().month
         anio = int(self.anio_ingresos.get() or datetime.now().year)
         nombre_mes = MESES_INV.get(mes, "mes").lower()
         return f"CommiFlow_{nombre_mes}_{anio}.xlsx"
@@ -2790,7 +2851,7 @@ class VentanaPrincipal:
         try:
             contexto = self._preparar_proceso_total()
         except ValueError as error:
-            messagebox.showerror("Proceso Completo", str(error))
+            messagebox.showerror("Generar CommiFlow", str(error))
             return
         if contexto is None:
             return
@@ -2813,16 +2874,16 @@ class VentanaPrincipal:
                 ("vida", "Base VIDA"),
                 ("gmm", "Base GMM"),
                 ("saa", "Archivo SAA"),
-                ("manuales", "Acumulado de Comisiones"),
+                ("manuales", "Acumulado de Manuales"),
                 ("vlsp", "Archivo VLSP"),
-                ("tipo", "Catálogo Estatus Pólizas"),
-                ("catalogos", "Archivo único de Catálogos"),
+                ("tipo", "Catálogo información estatus pólizas"),
+                ("catalogos", "Catálogo MDTR"),
             )
             if not self.archivos.get(clave)
         ]
         if faltantes_proceso:
             raise ValueError(
-                "Faltan archivos en la pestaña Proceso:\n"
+                "Faltan archivos en la pestaña 1 · Comisiones:\n"
                 + "\n".join(f"• {item}" for item in faltantes_proceso)
             )
 
@@ -2830,7 +2891,7 @@ class VentanaPrincipal:
             etiqueta
             for clave, etiqueta in (
                 ("dist", "Distribución Comercial"),
-                ("catalogos", "Archivo de Catálogos (Comisiones y Bonos)"),
+                ("catalogos", "Archivo de Catálogos"),
                 ("bonos", "Bonos"),
                 ("clasif", "Catálogo de clasificaciones"),
             )
@@ -2838,7 +2899,7 @@ class VentanaPrincipal:
         ]
         if faltantes_fase2:
             raise ValueError(
-                "Faltan archivos en la pestaña Comisiones y Bonos:\n"
+                "Faltan archivos en la pestaña 2 · Bonos:\n"
                 + "\n".join(f"• {item}" for item in faltantes_fase2)
             )
 
@@ -2860,14 +2921,14 @@ class VentanaPrincipal:
             listado = "\n".join(f"• {item}" for item in faltantes_pp)
             continuar = messagebox.askyesno(
                 "Archivos faltantes",
-                f"Faltan {len(faltantes_pp)} archivo(s) de Bases PP:\n\n{listado}\n\n"
+                f"Faltan {len(faltantes_pp)} archivo(s) de Primas:\n\n{listado}\n\n"
                 "¿Desea continuar con los archivos disponibles?",
             )
             if not continuar:
                 return None
         if not entradas_pp:
             raise ValueError(
-                "No hay archivos seleccionados en la pestaña Bases PP."
+                "No hay archivos seleccionados en la pestaña 3 · Primas."
             )
         if not self.carpetas_pp.get("dos"):
             continuar = messagebox.askyesno(
@@ -2956,7 +3017,7 @@ class VentanaPrincipal:
                 return str(resuelta), None
             return str(resuelta), obtener_hojas(str(resuelta)) or None
         raise ValueError(
-            f"No se generó el Reporte {ramo} Final para Comisiones y Bonos."
+            f"No se generó el Reporte {ramo} Final para la pestaña 2 · Bonos."
         )
 
     @staticmethod

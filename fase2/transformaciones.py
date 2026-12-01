@@ -2,6 +2,17 @@ import pandas as pd
 
 VALOR_NA = "N/A"
 
+# Origen de cada fila de Pagos_de_Bonos y cuántos años antes del actual es su base.
+COLUMNA_BASE_BONOS = "Base bonos"
+BASE_BONOS_ACTUAL = "Año actual"
+BASE_BONOS_ANTERIOR = "FY año anterior"
+BASE_BONOS_DOS_ANIOS = "FY hace dos años"
+ANIOS_ATRAS_BASE_BONOS = {
+    BASE_BONOS_ACTUAL: 0,
+    BASE_BONOS_ANTERIOR: 1,
+    BASE_BONOS_DOS_ANIOS: 2,
+}
+
 COL_CLAVE = "CLAVE CON CAMBIO DE PF A PM"
 COL_PROMOTORIA = "PROMOTORIA"
 COL_COMISION = "COMISION"

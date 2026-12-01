@@ -4,6 +4,10 @@ import pandas as pd
 
 from fase2.excel_salida import guardar_comision
 from fase2.transformaciones import (
+    BASE_BONOS_ACTUAL,
+    BASE_BONOS_ANTERIOR,
+    BASE_BONOS_DOS_ANIOS,
+    COLUMNA_BASE_BONOS,
     COLUMNAS_COMISION_BASE,
     avisos_cpto_sin_catalogo,
     construir_comision_base,
@@ -216,17 +220,20 @@ def generar_comision_fase2(
     _avisar(actualizar_estado, "Procesando Pagos de Bonos...", 84)
     tabla_bonos = construir_pagos_bonos(df_bonos, dist_map, pfpm_map, clasif_map)
     avisos = avisos_cpto_sin_catalogo(tabla_bonos)
+    tabla_bonos[COLUMNA_BASE_BONOS] = BASE_BONOS_ACTUAL
     if df_bonos_anterior is not None and not df_bonos_anterior.empty:
         tabla_bonos_ant = construir_pagos_bonos(
             df_bonos_anterior, dist_map, pfpm_map, clasif_map
         )
         avisos.extend(avisos_cpto_sin_catalogo(tabla_bonos_ant))
+        tabla_bonos_ant[COLUMNA_BASE_BONOS] = BASE_BONOS_ANTERIOR
         tabla_bonos = pd.concat([tabla_bonos, tabla_bonos_ant], ignore_index=True)
     if df_bonos_dos is not None and not df_bonos_dos.empty:
         tabla_bonos_dos = construir_pagos_bonos(
             df_bonos_dos, dist_map, pfpm_map, clasif_map
         )
         avisos.extend(avisos_cpto_sin_catalogo(tabla_bonos_dos))
+        tabla_bonos_dos[COLUMNA_BASE_BONOS] = BASE_BONOS_DOS_ANIOS
         tabla_bonos = pd.concat([tabla_bonos, tabla_bonos_dos], ignore_index=True)
 
     _avisar(actualizar_estado, "Generando Comision.xlsx...", 93)
