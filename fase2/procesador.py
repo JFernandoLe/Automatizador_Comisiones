@@ -83,12 +83,23 @@ def cargar_distribucion(ruta, hojas):
     return crear_dist_map(df)
 
 
-def leer_bonos(ruta, hojas):
+def leer_bonos(ruta, hojas, preferir_encabezado=1, etiqueta="Bonos"):
     if not ruta:
-        raise ValueError("Debe seleccionar el archivo Bonos.")
+        raise ValueError(f"Debe seleccionar el archivo {etiqueta}.")
     if not hojas:
-        raise ValueError("Debe seleccionar al menos una hoja de Bonos.")
-    return leer_hojas_seleccionadas(ruta, hojas, header=1)
+        raise ValueError(f"Debe seleccionar al menos una hoja de {etiqueta}.")
+    # Bonos del año actual: encabezados en fila 2. Bases FY ya cruzadas:
+    # a menudo vienen con encabezados en fila 1 (como Pagos_de_Bonos).
+    orden = [preferir_encabezado] + [
+        h for h in (0, 1) if h != preferir_encabezado
+    ]
+    ultimo = None
+    for header in orden:
+        df = leer_hojas_seleccionadas(ruta, hojas, header=header)
+        ultimo = df
+        if _buscar_columna_opcional(df, "Promotoria") is not None:
+            return df
+    return ultimo
 
 
 def _mapear_columnas_comision_base(df):
@@ -260,15 +271,25 @@ def generar_comision_fase2(
     _avisar(actualizar_estado, "Leyendo catálogo PFPM...", 32)
     pfpm_map = cargar_pfpm(ruta_catalogos, hojas_catalogos)
     _avisar(actualizar_estado, "Leyendo archivo Bonos...", 42)
-    df_bonos = leer_bonos(ruta_bonos, hojas_bonos)
+    df_bonos = leer_bonos(ruta_bonos, hojas_bonos, etiqueta="Bonos")
     df_bonos_anterior = None
     if ruta_bonos_anterior:
         _avisar(actualizar_estado, "Leyendo Bonos FY del año anterior...", 47)
-        df_bonos_anterior = leer_bonos(ruta_bonos_anterior, hojas_bonos_anterior)
+        df_bonos_anterior = leer_bonos(
+            ruta_bonos_anterior,
+            hojas_bonos_anterior,
+            preferir_encabezado=0,
+            etiqueta="Bonos FY del año anterior",
+        )
     df_bonos_dos = None
     if ruta_bonos_dos_anios:
         _avisar(actualizar_estado, "Leyendo Bonos FY de hace dos años...", 49)
-        df_bonos_dos = leer_bonos(ruta_bonos_dos_anios, hojas_bonos_dos_anios)
+        df_bonos_dos = leer_bonos(
+            ruta_bonos_dos_anios,
+            hojas_bonos_dos_anios,
+            preferir_encabezado=0,
+            etiqueta="Bonos FY de hace dos años",
+        )
     _avisar(actualizar_estado, "Leyendo Catálogo de clasificaciones...", 52)
     clasif_map = cargar_clasificaciones(ruta_clasif, hojas_clasif)
 

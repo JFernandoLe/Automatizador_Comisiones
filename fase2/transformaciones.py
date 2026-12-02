@@ -539,10 +539,35 @@ def _lookup_clasif(valor, clasif_map, campo):
     return registro.get(campo)
 
 
-def _columna_ramo_bonos(df):
-    return _buscar_columna_opcional(df, "Ramo_clasif") or _buscar_columna_opcional(
-        df, "Ramo"
+def _es_nombre_ramo_bonos(nombre):
+    compacto = (
+        _norm_nombre(nombre)
+        .replace(".", "")
+        .replace(" ", "")
+        .replace("_", "")
     )
+    if compacto in {"RAMO", "RAMOCLASIF"}:
+        return True
+    # pandas renombra el 2.º Ramo como Ramo.1 / Ramo.2
+    return compacto.startswith("RAMO") and compacto[4:].isdigit()
+
+
+def _columna_ramo_bonos(df):
+    """Prefiere Ramo_clasif; si hay varios 'Ramo', usa el último (columna X)."""
+    col_clasif = None
+    col_ramo = None
+    for col in df.columns:
+        compacto = (
+            _norm_nombre(col)
+            .replace(".", "")
+            .replace(" ", "")
+            .replace("_", "")
+        )
+        if compacto == "RAMOCLASIF":
+            col_clasif = col
+        elif _es_nombre_ramo_bonos(col):
+            col_ramo = col
+    return col_clasif or col_ramo
 
 
 def _recortar_hasta_ramo(df):
@@ -585,7 +610,7 @@ def conservar_pagos_bonos(df):
         return df.copy() if df is not None else pd.DataFrame()
     salida = _recortar_hasta_ramo(df)
     for nombre in ("Promotoria", "Prima", "Póliza", "Agente", "Cpto", "Prom_Agte"):
-        _buscar_columna(salida, nombre)
+        _buscar_columna(salida, nombre, origen="Bonos FY")
     col_ramo = _columna_ramo_bonos(salida)
     if col_ramo is None:
         raise ValueError(
