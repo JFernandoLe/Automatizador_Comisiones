@@ -691,9 +691,10 @@ def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
             if meses_asignados is not None and pos < len(meses_asignados)
             else None
         )
-        # La Fecha de pago manda: se aplica el desfase (−1 mes; ene/feb del
-        # año siguiente → dic del año de la hoja). Evita dejar septiembre
-        # con pagos que pertenecen a agosto.
+        # Preferir Año/Mes bono del CommiFlow. Si faltan, o si hay Fecha de
+        # pago, se recalcula con desfase (−1 mes; ene/feb del año siguiente →
+        # dic del año base). No se descarta la fila si el año cae en otro FY:
+        # ene/feb suelen ir al año anterior y deben entrar al FY correspondiente.
         fecha = _parsear_fecha_bono(_valor_pos(df, pos, idx_fecha))
         if fecha is not None:
             anio_fila, mes = _mes_bono(int(fecha.year), int(fecha.month), anio_base)
@@ -705,9 +706,6 @@ def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
                 anio_fila = anio_calc
             if mes is None:
                 mes = mes_calc
-        # Cada hoja Pagos_de_Bonos YYYY solo aporta ese año.
-        if anio_hoja is not None and anio_fila is not None and int(anio_fila) != int(anio_hoja):
-            continue
         if anio_fila is None or mes is None:
             continue
 

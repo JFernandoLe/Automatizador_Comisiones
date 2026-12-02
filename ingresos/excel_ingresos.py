@@ -573,25 +573,13 @@ def _aplicar_promotor(ws):
                 ):
                     ws[f"{col}{fila}"].number_format = FORMATO_PORCENTAJE
         for fila, hijos in bloque["padres"].items():
-            ramo_padre = bloque["filas"][hijos[0]][1]
-            for col, anio_off, mes_expr in (
-                (bloque["anio_ant2"], -2, None),
-                (bloque["anio_ant1"], -1, None),
-                (bloque["ytd_ant1"], -1, '"<="&Parametros!$B$2'),
-                (bloque["ytd_act"], 0, '"<="&Parametros!$B$2'),
+            for col in (
+                bloque["anio_ant2"],
+                bloque["anio_ant1"],
+                bloque["ytd_ant1"],
+                bloque["ytd_act"],
             ):
-                suma_hijos = "+".join(f"{col}{hijo}" for hijo in hijos)
-                if fila == 12 and ramo_padre is None:
-                    extra = _formula_suma(
-                        _anio_param(anio_off),
-                        mes_expr,
-                        CONCEPTO_CONVENIO,
-                        ramo_padre,
-                        None,
-                    )[1:]
-                    ws[f"{col}{fila}"] = f"={suma_hijos}+{extra}"
-                else:
-                    ws[f"{col}{fila}"] = "=" + suma_hijos
+                ws[f"{col}{fila}"] = "=" + "+".join(f"{col}{hijo}" for hijo in hijos)
                 ws[f"{col}{fila}"].number_format = FORMATO_MONTO
             prima = 14 if fila == 12 else (21 if fila == 19 else 28)
             ws[f"{bloque['ratio_ant2']}{fila}"] = (
@@ -619,16 +607,9 @@ def _aplicar_promotor(ws):
 
 
 def _llenar_totales_promotor(ws):
-    pares = (
-        ("E", "V", "AM"),
-        ("F", "W", "AN"),
-        ("M", "AD", "AU"),
-        ("N", "AE", "AV"),
-    )
-    for fila in (17, 18, 21, 24, 25, 28):
-        for total, vida, gmm in pares:
-            ws[f"{total}{fila}"] = f"={vida}{fila}+{gmm}{fila}"
-            ws[f"{total}{fila}"].number_format = FORMATO_MONTO
+    # E/F/M/N en filas 17/18/21/24/25/28 se dejan con el SUMIFS sin ramo de
+    # _aplicar_promotor. Si se pisan con Vida+GMM se pierden montos sin ramo
+    # y el FY de bono 1er año queda por debajo del real.
     zonas = (
         ("E", "F", "M", "N"),
         ("V", "W", "AD", "AE"),
@@ -646,22 +627,9 @@ def _llenar_totales_promotor(ws):
     for col in ("V", "W", "AD", "AE", "AM", "AN", "AU", "AV"):
         ws[f"{col}12"] = f"={col}9+{col}10"
         ws[f"{col}12"].number_format = FORMATO_MONTO
-    # Total ingresos (bloque Total) = Comisión + Bono + Apoyos + Convenios.
-    # Se reescribe aquí para no perder el SUMIFS de convenio al armar totales.
-    for col, anio_off, mes_expr in (
-        ("E", -2, None),
-        ("F", -1, None),
-        ("M", -1, '"<="&Parametros!$B$2'),
-        ("N", 0, '"<="&Parametros!$B$2'),
-    ):
-        extra = _formula_suma(
-            _anio_param(anio_off),
-            mes_expr,
-            CONCEPTO_CONVENIO,
-            None,
-            None,
-        )[1:]
-        ws[f"{col}12"] = f"={col}9+{col}10+{col}11+{extra}"
+    # Total ingresos (producto Total) = Comisión + Bono + Apoyos Comerciales.
+    for col in ("E", "F", "M", "N"):
+        ws[f"{col}12"] = f"={col}9+{col}10+{col}11"
         ws[f"{col}12"].number_format = FORMATO_MONTO
 
 
