@@ -10,7 +10,6 @@ from fase2.transformaciones import (
     COLUMNA_BASE_BONOS,
     COLUMNA_MES_BONO,
     CLASIF_APOYO,
-    CLASIF_BONO,
     CLASIF_CONVENIO,
     INI_APOYO_COMERCIAL,
     PREFIJO_CONVENIO,
@@ -648,24 +647,15 @@ def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
         clasif_n = "" if clasif is None or _es_vacio_bono(clasif) else _norm_nombre(clasif)
         resumido = _ini_ren_resumen(ini_raw)
         desc_n = _norm_nombre(desc) if desc is not None else ""
-        # Nueva clasif del CommiFlow manda. Bonos 1er año = Nueva clasif «Bonos»
-        # + Ini_Ren «Primer Año» (no se reclasifica a convenio por Desc).
+        # Clasificación para Datos / Filtro Ingresos vs Ventas.
+        # En Filtro Promotor, bono 1er año NO filtra por Nueva clasif=Bonos:
+        # suma BONO 1ER + CONVENIO (todo Ini_Ren Primer Año).
         if "CONVENIO" in clasif_n:
             concepto = CONCEPTO_CONVENIO
             ini = None
         elif "APOYO" in clasif_n:
             concepto = CONCEPTO_APOYO
             ini = None
-        elif clasif_n.startswith("BONO") or clasif_n == _norm_nombre(CLASIF_BONO):
-            concepto = CONCEPTO_BONO
-            if resumido == "Primer Año":
-                ini = INI_PRIMER
-            elif resumido == "Conservación":
-                ini = INI_RENOV
-            else:
-                ini = _ini_tabla(ini_raw)
-                if ini == INI_OTROS:
-                    ini = None
         elif resumido in INI_APOYO_COMERCIAL:
             concepto = CONCEPTO_APOYO
             ini = None
