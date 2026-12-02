@@ -630,24 +630,34 @@ def _llenar_totales_promotor(ws):
         ("V", "W", "AD", "AE"),
         ("AM", "AN", "AU", "AV"),
     )
-    ytd_total = {"M", "N"}
-    ytd_vida_gmm = {"AD", "AE", "AU", "AV"}
     for cols in zonas:
         for col in cols:
             ws[f"{col}9"] = f"={col}17+{col}24"
             ws[f"{col}10"] = f"={col}18+{col}25"
-            # Prima Pagada YTD «1er año + Renovación» = Comisión + Bono
-            # (+ Apoyos en el bloque total). FY completo sigue siendo Prima 1er + Renov.
-            if col in ytd_total:
-                ws[f"{col}14"] = f"={col}9+{col}10+{col}11"
-            elif col in ytd_vida_gmm:
-                ws[f"{col}14"] = f"={col}9+{col}10"
-            else:
-                ws[f"{col}14"] = f"={col}21+{col}28"
+            # Prima Pagada «1er año + Renovación» = Prima 1er + Prima Renov.
+            ws[f"{col}14"] = f"={col}21+{col}28"
             for fila in (9, 10, 14):
                 ws[f"{col}{fila}"].number_format = FORMATO_MONTO
+    # Total ingresos Vida/GMM = Comisión + Bono.
     for col in ("V", "W", "AD", "AE", "AM", "AN", "AU", "AV"):
         ws[f"{col}12"] = f"={col}9+{col}10"
+        ws[f"{col}12"].number_format = FORMATO_MONTO
+    # Total ingresos (bloque Total) = Comisión + Bono + Apoyos + Convenios.
+    # Se reescribe aquí para no perder el SUMIFS de convenio al armar totales.
+    for col, anio_off, mes_expr in (
+        ("E", -2, None),
+        ("F", -1, None),
+        ("M", -1, '"<="&Parametros!$B$2'),
+        ("N", 0, '"<="&Parametros!$B$2'),
+    ):
+        extra = _formula_suma(
+            _anio_param(anio_off),
+            mes_expr,
+            CONCEPTO_CONVENIO,
+            None,
+            None,
+        )[1:]
+        ws[f"{col}12"] = f"={col}9+{col}10+{col}11+{extra}"
         ws[f"{col}12"].number_format = FORMATO_MONTO
 
 

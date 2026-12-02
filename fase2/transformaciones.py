@@ -481,10 +481,9 @@ def clasificar_nueva_clasif(ini_ren, desc_cpto):
     concepto = _ini_ren_resumen(ini_ren)
     if concepto in INI_APOYO_COMERCIAL:
         return CLASIF_APOYO
-    if concepto == "Primer Año":
-        desc = _norm_nombre(desc_cpto).replace("É", "E")
-        if desc.startswith(PREFIJO_CONVENIO):
-            return CLASIF_CONVENIO
+    desc = _norm_nombre(desc_cpto)
+    if concepto == "Primer Año" and desc.startswith(PREFIJO_CONVENIO):
+        return CLASIF_CONVENIO
     return CLASIF_BONO
 
 

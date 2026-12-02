@@ -585,8 +585,14 @@ def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
     bases = _columna_completa(df, COLUMNA_BASE_BONOS) or [None] * n_filas
     anios_asignados = _columna_completa(df, COLUMNA_ANIO_BONO)
     meses_asignados = _columna_completa(df, COLUMNA_MES_BONO)
-    # Nueva clasif se lee del sheet completo (antes del recorte) para no perderla.
+    # Nueva clasif / Desc. Cpto del sheet completo (antes del recorte).
     clasifs = _columna_completa(df, "Nueva clasif")
+    descs = None
+    for indice, nombre in enumerate(df.columns):
+        compacto = _norm_nombre(nombre).replace(".", "").replace(" ", "").replace("_", "")
+        if ("DESC" in compacto and "CPTO" in compacto) or compacto == "DESCCONCEPTO":
+            descs = df.iloc[:, indice].tolist()
+            break
     anio_hoja = _anio_desde_nombre_hoja(hoja)
     df = _recortar_tabla_bonos(df)
     if df.empty:
@@ -602,11 +608,8 @@ def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
     idx_clasif = _indice_columna(df.columns, "Nueva clasif")
     idx_desc = None
     for indice, nombre in enumerate(df.columns):
-        compacto = _norm_nombre(nombre).replace(".", "").replace(" ", "")
-        if "DESC" in compacto and "CPTO" in compacto:
-            idx_desc = indice
-            break
-        if compacto.replace("_", "") == "DESCCONCEPTO":
+        compacto = _norm_nombre(nombre).replace(".", "").replace(" ", "").replace("_", "")
+        if ("DESC" in compacto and "CPTO" in compacto) or compacto == "DESCCONCEPTO":
             idx_desc = indice
             break
     idx_fecha = _indice_columna(df.columns, "Fecha")
@@ -634,22 +637,33 @@ def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
         catalogo, original = _clasificar_ramos(valores_ramo)
         ramo = catalogo or original
         ini_raw = _valor_pos(df, pos, idx_ini)
-        desc = _valor_pos(df, pos, idx_desc)
+        desc = descs[pos] if descs is not None and pos < len(descs) else None
+        if desc is None or _es_vacio_bono(desc):
+            desc = _valor_pos(df, pos, idx_desc)
         clasif = None
         if clasifs is not None and pos < len(clasifs):
             clasif = clasifs[pos]
         if clasif is None or _es_vacio_bono(clasif):
             clasif = _valor_pos(df, pos, idx_clasif)
-        if clasif is None or _es_vacio_bono(clasif):
-            clasif = clasificar_nueva_clasif(ini_raw, desc)
-        clasif_n = _norm_nombre(clasif)
+        clasif_n = "" if clasif is None or _es_vacio_bono(clasif) else _norm_nombre(clasif)
         resumido = _ini_ren_resumen(ini_raw)
-        # Respeta Nueva clasif del CommiFlow (Apoyo Comercial / Convenios).
-        if "APOYO" in clasif_n or resumido in INI_APOYO_COMERCIAL:
+        calc_n = _norm_nombre(clasificar_nueva_clasif(ini_raw, desc))
+        # 1) Nueva clasif del CommiFlow manda (Convenios / Apoyo Comercial).
+        if "CONVENIO" in clasif_n:
+            concepto = CONCEPTO_CONVENIO
+            ini = None
+        elif "APOYO" in clasif_n:
             concepto = CONCEPTO_APOYO
             ini = None
-        elif "CONVENIO" in clasif_n:
+        # 2) Si viene vacía o genérica («Bonos»), se infiere (Primer Año +
+        #    COMPENSACION EXTRAORDINARIA → convenio; Ini_Ren de apoyo → apoyo).
+        elif (not clasif_n or clasif_n.startswith("BONO")) and "CONVENIO" in calc_n:
             concepto = CONCEPTO_CONVENIO
+            ini = None
+        elif (not clasif_n or clasif_n.startswith("BONO")) and (
+            "APOYO" in calc_n or resumido in INI_APOYO_COMERCIAL
+        ):
+            concepto = CONCEPTO_APOYO
             ini = None
         else:
             concepto = CONCEPTO_BONO
@@ -658,7 +672,9 @@ def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
             elif resumido == "Conservación":
                 ini = INI_RENOV
             else:
-                ini = None
+                # Amplía aliases (1ER. AÑO, RENOVACIÓN, etc.) para que el bono
+                # entre en filas 1er/Renov y mes ↔ YTD cuadren.
+                ini = _ini_tabla(ini_raw)
 
         anio_fila = (
             _a_entero(anios_asignados[pos])
@@ -680,16 +696,17 @@ def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
                 mes_pago = _mes_numero(_valor_pos(df, pos, idx_mes))
             if anio_pago is None:
                 anio_pago = anio_hoja or anio
-            anio_base, con_base = _anio_base_bonos(bases[pos], anio)
+            anio_base, _con_base = _anio_base_bonos(bases[pos], anio)
             if anio_hoja is not None:
-                anio_base, con_base = anio_hoja, True
+                anio_base = anio_hoja
             anio_calc, mes_calc = _mes_bono(anio_pago, mes_pago, anio_base)
             if anio_fila is None:
                 anio_fila = anio_calc
             if mes is None:
                 mes = mes_calc
-            if con_base and anio_fila is not None and anio_fila != anio_base:
-                continue
+        # Cada hoja Pagos_de_Bonos YYYY solo aporta ese año (evita doble conteo).
+        if anio_hoja is not None and anio_fila is not None and int(anio_fila) != int(anio_hoja):
+            continue
         if anio_fila is None or mes is None:
             continue
 
