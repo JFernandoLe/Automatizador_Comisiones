@@ -539,6 +539,64 @@ def _lookup_clasif(valor, clasif_map, campo):
     return registro.get(campo)
 
 
+def _columna_ramo_bonos(df):
+    return _buscar_columna_opcional(df, "Ramo_clasif") or _buscar_columna_opcional(
+        df, "Ramo"
+    )
+
+
+def _recortar_hasta_ramo(df):
+    """Deja la tabla hasta la columna Ramo (X) y quita resúmenes a la derecha."""
+    col_ramo = _columna_ramo_bonos(df)
+    if col_ramo is None:
+        return df
+    indice = list(df.columns).index(col_ramo)
+    return df.iloc[:, : indice + 1].copy()
+
+
+def _agregar_nueva_clasif(salida):
+    col_ini = _buscar_columna_opcional(salida, "Ini_Ren")
+    if col_ini is None:
+        raise ValueError(
+            "La base de bonos FY debe traer la columna Ini_Ren "
+            "(ya cruzada hasta Ramo)."
+        )
+    col_desc = _buscar_columna_partes(salida, "Desc", "Cpto") or _buscar_columna_opcional(
+        salida, "DESCCONCEPTO"
+    )
+    if col_desc is None:
+        desc = pd.Series([""] * len(salida), index=salida.index)
+    else:
+        desc = salida[col_desc]
+    salida["Nueva clasif"] = [
+        clasificar_nueva_clasif(ini, texto)
+        for ini, texto in zip(salida[col_ini], desc)
+    ]
+    return salida
+
+
+def conservar_pagos_bonos(df):
+    """Copia una base FY tal cual (ya cruzada hasta Ramo) y solo calcula Nueva clasif.
+
+    No vuelve a pasar Dist ni PFPM: Promotoria, Prima, Póliza, Prom_Agte,
+    Ini_Ren y Ramo se conservan como vienen en el archivo.
+    """
+    if df is None or df.empty:
+        return df.copy() if df is not None else pd.DataFrame()
+    salida = _recortar_hasta_ramo(df)
+    for nombre in ("Promotoria", "Prima", "Póliza", "Agente", "Cpto", "Prom_Agte"):
+        _buscar_columna(salida, nombre)
+    col_ramo = _columna_ramo_bonos(salida)
+    if col_ramo is None:
+        raise ValueError(
+            "La base de bonos FY debe traer la columna Ramo "
+            "(ya cruzada; normalmente la columna X)."
+        )
+    if col_ramo != "Ramo_clasif":
+        salida["Ramo_clasif"] = salida[col_ramo]
+    return _agregar_nueva_clasif(salida)
+
+
 def construir_pagos_bonos(df, dist_map, pfpm_map, clasif_map):
     salida = df.copy()
     col_prom = _buscar_columna(salida, "Promotoria")
@@ -576,18 +634,7 @@ def construir_pagos_bonos(df, dist_map, pfpm_map, clasif_map):
     salida["Ramo_clasif"] = salida[col_cpto].map(
         lambda valor: _con_na(_lookup_clasif(valor, clasif_map, "RAMO"))
     )
-    col_desc = _buscar_columna_partes(salida, "Desc", "Cpto") or _buscar_columna_opcional(
-        salida, "DESCCONCEPTO"
-    )
-    if col_desc is None:
-        desc = pd.Series([""] * len(salida), index=salida.index)
-    else:
-        desc = salida[col_desc]
-    salida["Nueva clasif"] = [
-        clasificar_nueva_clasif(ini, texto)
-        for ini, texto in zip(salida["Ini_Ren"], desc)
-    ]
-    return salida
+    return _agregar_nueva_clasif(salida)
 
 
 def _valor_texto_aviso(valor):

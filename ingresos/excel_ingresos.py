@@ -630,11 +630,20 @@ def _llenar_totales_promotor(ws):
         ("V", "W", "AD", "AE"),
         ("AM", "AN", "AU", "AV"),
     )
+    ytd_total = {"M", "N"}
+    ytd_vida_gmm = {"AD", "AE", "AU", "AV"}
     for cols in zonas:
         for col in cols:
             ws[f"{col}9"] = f"={col}17+{col}24"
             ws[f"{col}10"] = f"={col}18+{col}25"
-            ws[f"{col}14"] = f"={col}21+{col}28"
+            # Prima Pagada YTD «1er año + Renovación» = Comisión + Bono
+            # (+ Apoyos en el bloque total). FY completo sigue siendo Prima 1er + Renov.
+            if col in ytd_total:
+                ws[f"{col}14"] = f"={col}9+{col}10+{col}11"
+            elif col in ytd_vida_gmm:
+                ws[f"{col}14"] = f"={col}9+{col}10"
+            else:
+                ws[f"{col}14"] = f"={col}21+{col}28"
             for fila in (9, 10, 14):
                 ws[f"{col}{fila}"].number_format = FORMATO_MONTO
     for col in ("V", "W", "AD", "AE", "AM", "AN", "AU", "AV"):

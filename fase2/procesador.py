@@ -13,6 +13,7 @@ from fase2.transformaciones import (
     COLUMNAS_COMISION_BASE,
     NOMBRE_HOJA_BONOS,
     _buscar_columna_opcional,
+    conservar_pagos_bonos,
     avisos_cpto_sin_catalogo,
     construir_comision_base,
     construir_pagos_bonos,
@@ -303,7 +304,14 @@ def generar_comision_fase2(
     ):
         if df_origen is None or (df_origen.empty and etiqueta != BASE_BONOS_ACTUAL):
             continue
-        tabla = construir_pagos_bonos(df_origen, dist_map, pfpm_map, clasif_map)
+        # Año actual: cruza Dist/PFPM/clasif. FY 2024/2025: ya vienen cruzados
+        # hasta Ramo; se copian tal cual y solo se calcula Nueva clasif (+ mes).
+        if etiqueta == BASE_BONOS_ACTUAL:
+            tabla = construir_pagos_bonos(
+                df_origen, dist_map, pfpm_map, clasif_map
+            )
+        else:
+            tabla = conservar_pagos_bonos(df_origen)
         tabla, anio_base = separar_bonos_base(tabla, etiqueta)
         avisos.extend(avisos_cpto_sin_catalogo(tabla))
         hojas_bonos.append((_nombre_hoja_bonos(anio_base, etiqueta), tabla))

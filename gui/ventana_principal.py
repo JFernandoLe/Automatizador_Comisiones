@@ -669,8 +669,9 @@ class VentanaPrincipal:
             contenido,
             "Bonos FY del año anterior",
             lambda: self._seleccionar_archivo_fase2("bonos_anterior"),
-            ayuda="Enero a diciembre. Mismo formato que Bonos. Se procesa con la "
-            "Distribución, PFPM y el catálogo actuales.",
+            ayuda="Enero a diciembre. Debe traer ya los cruces hasta Ramo "
+            "(columna X), con Promotoria, Prom_Agte e Ini_Ren. Se copia tal cual "
+            "y solo se calcula Nueva clasif y las tablas resumen.",
             etiquetas=("fy",),
         )
         self.frame_f2_bonos_anterior_hojas = self._marco_hojas(
@@ -681,7 +682,9 @@ class VentanaPrincipal:
             contenido,
             "Bonos FY de hace dos años",
             lambda: self._seleccionar_archivo_fase2("bonos_dos_anios"),
-            ayuda="Enero a diciembre. Mismo formato que Bonos.",
+            ayuda="Enero a diciembre. Debe traer ya los cruces hasta Ramo "
+            "(columna X), con Promotoria, Prom_Agte e Ini_Ren. Se copia tal cual "
+            "y solo se calcula Nueva clasif y las tablas resumen.",
             etiquetas=("fy",),
         )
         self.frame_f2_bonos_dos_anios_hojas = self._marco_hojas(
