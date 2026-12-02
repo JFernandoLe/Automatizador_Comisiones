@@ -2659,6 +2659,7 @@ class VentanaPrincipal:
                 self._hojas_fase2("clasif"),
                 combinaciones=self._combinaciones_fase2(),
                 actualizar_estado=self.actualizar_estado,
+                anio_actual=int(self.anio_ingresos.get() or datetime.now().year),
                 **self._kwargs_anios_previos_fase2(),
             )
             self.actualizar_estado("Fase 2 completada correctamente", 100, "ok")
@@ -3085,6 +3086,7 @@ class VentanaPrincipal:
                 combinaciones=contexto["combinaciones"],
                 actualizar_estado=self._reportar_etapa(50, 68),
                 ruta_salida=str(ruta_comision),
+                anio_actual=int(self.anio_ingresos.get() or datetime.now().year),
                 **self._kwargs_anios_previos_fase2(contexto["hojas_fase2"]),
             )
             self._limpiar_reportes_intermedios()

@@ -758,6 +758,8 @@ ALIAS_INI_REN = {
     "ARRANQUE": "Arranque",
     "CAMPANA": "Campaña",
     "CONSERVACION": "Conservación",
+    "RENOVACION": "Conservación",
+    "RENOV": "Conservación",
     "INCENTIVO": "Incentivo",
     "PRIMER ANO": "Primer Año",
     "1ER ANO": "Primer Año",

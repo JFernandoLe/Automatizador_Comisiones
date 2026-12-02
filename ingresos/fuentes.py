@@ -298,9 +298,6 @@ def _recortar_tabla_bonos(df):
         compacto = _norm_nombre(col).replace(".", "").replace(" ", "").replace("_", "")
         if compacto in {"VIDA", "GMM", "TOTALGENERAL"} and indice > COL_EXCEL_RAMO_X:
             break
-        if compacto == "NUEVACLASIF":
-            ultimo_dato = indice
-            break
         if compacto in {
             "IMPORTE",
             "PROMOTORIA",
@@ -313,6 +310,10 @@ def _recortar_tabla_bonos(df):
             "RAMO1",
             "RAMOCLASIF",
             "CPTO",
+            "NUEVACLASIF",
+            "BASEBONOS",
+            "ANOBONO",
+            "MESBONO",
         } or (compacto.startswith("RAMO") and (len(compacto) == 4 or compacto[4:].isdigit())):
             ultimo_dato = indice
     if df.shape[1] > COL_EXCEL_RAMO_X:
@@ -322,6 +323,15 @@ def _recortar_tabla_bonos(df):
     if ultimo_dato is None:
         return df
     return df.iloc[:, : ultimo_dato + 1]
+
+
+def _anio_desde_nombre_hoja(hoja):
+    texto = _norm_nombre(hoja)
+    for token in texto.replace("_", " ").split():
+        anio = _a_entero(token)
+        if anio is not None and 1990 <= anio <= 2100:
+            return anio
+    return None
 
 
 def _indice_columna(columnas, *nombres, ultima=True):
@@ -570,10 +580,11 @@ def _columna_completa(df, nombre):
 
 def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
     df = pd.read_excel(ruta, sheet_name=hoja)
-    bases = _columna_completa(df, COLUMNA_BASE_BONOS) or [None] * len(df)
+    n_filas = len(df)
+    bases = _columna_completa(df, COLUMNA_BASE_BONOS) or [None] * n_filas
     anios_asignados = _columna_completa(df, COLUMNA_ANIO_BONO)
     meses_asignados = _columna_completa(df, COLUMNA_MES_BONO)
-    usa_asignados = anios_asignados is not None and meses_asignados is not None
+    anio_hoja = _anio_desde_nombre_hoja(hoja)
     df = _recortar_tabla_bonos(df)
     if df.empty:
         return pd.DataFrame(columns=COLUMNAS_DATOS)
@@ -638,28 +649,40 @@ def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
                 ini = INI_RENOV
             else:
                 continue
-        if usa_asignados:
-            anio_fila = _a_entero(anios_asignados[pos])
-            mes = _mes_numero(meses_asignados[pos])
-            if anio_fila is None or mes is None:
-                continue
-        else:
-            anio_fila = None
-            mes = None
+
+        anio_fila = (
+            _a_entero(anios_asignados[pos])
+            if anios_asignados is not None and pos < len(anios_asignados)
+            else None
+        )
+        mes = (
+            _mes_numero(meses_asignados[pos])
+            if meses_asignados is not None and pos < len(meses_asignados)
+            else None
+        )
+        # Si Año/Mes bono vienen vacíos (o la hoja no los trae), se recalculan
+        # con Fecha/Mes. El año de la hoja (Pagos_de_Bonos 2024) fija la base.
+        if anio_fila is None or mes is None:
             fecha = _parsear_fecha_bono(_valor_pos(df, pos, idx_fecha))
-            if fecha is not None:
-                anio_fila = int(fecha.year)
-                mes = int(fecha.month)
-            if mes is None:
-                mes = _mes_numero(_valor_pos(df, pos, idx_mes))
-            if anio_fila is None:
-                anio_fila = anio
+            anio_pago = int(fecha.year) if fecha is not None else None
+            mes_pago = int(fecha.month) if fecha is not None else None
+            if mes_pago is None:
+                mes_pago = _mes_numero(_valor_pos(df, pos, idx_mes))
+            if anio_pago is None:
+                anio_pago = anio_hoja or anio
             anio_base, con_base = _anio_base_bonos(bases[pos], anio)
-            anio_fila, mes = _mes_bono(anio_fila, mes, anio_base)
-            # Cada base solo llena su propio año; p. ej. enero 2025 de la base 2025
-            # sería diciembre 2024, que ya llena la base 2024.
-            if con_base and anio_fila != anio_base:
+            if anio_hoja is not None:
+                anio_base, con_base = anio_hoja, True
+            anio_calc, mes_calc = _mes_bono(anio_pago, mes_pago, anio_base)
+            if anio_fila is None:
+                anio_fila = anio_calc
+            if mes is None:
+                mes = mes_calc
+            if con_base and anio_fila is not None and anio_fila != anio_base:
                 continue
+        if anio_fila is None or mes is None:
+            continue
+
         clave_prom = _promotor(_valor_pos(df, pos, idx_prom))
         if clave_prom is None:
             clave_prom = _promotor(_valor_pos(df, pos, idx_prima))
@@ -676,7 +699,7 @@ def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
                 "Ramo": ramo,
                 "Ini_Ren": ini,
                 "Monto": _valor_pos(df, pos, idx_importe),
-                "Fuente": "Pagos_de_Bonos",
+                "Fuente": f"Pagos_de_Bonos {anio_fila}",
             }
         )
     return _filas(registros, exigir_promotor=False)

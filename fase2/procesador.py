@@ -4,6 +4,7 @@ import pandas as pd
 
 from fase2.excel_salida import guardar_comision
 from fase2.transformaciones import (
+    ANIOS_ATRAS_BASE_BONOS,
     BASE_BONOS_ACTUAL,
     BASE_BONOS_ANTERIOR,
     BASE_BONOS_DOS_ANIOS,
@@ -155,19 +156,30 @@ def leer_comision_base_externa(ruta, hojas=None, etiqueta="Base de comisiones FY
     return pd.concat(bloques, ignore_index=True)
 
 
-def _anio_base_por_fechas(anios):
-    conteo = pd.Series([anio for anio in anios if anio is not None])
-    if conteo.empty:
+def _anio_base_por_fechas(pagos):
+    """Infiere el año FY. Un FY feb→feb tiene muchos pagos ene/feb del año
+    siguiente; por eso se priorizan pagos de marzo a diciembre."""
+    interior = [
+        int(anio)
+        for anio, mes in pagos
+        if anio is not None and mes is not None and int(mes) >= 3
+    ]
+    if interior:
+        return int(pd.Series(interior).mode().min())
+    todos = [int(anio) for anio, _mes in pagos if anio is not None]
+    if not todos:
         return None
-    return int(conteo.mode().min())
+    # Solo ene/feb: pertenecen al FY del año anterior.
+    return int(pd.Series(todos).mode().min()) - 1
 
 
-def separar_bonos_base(tabla, etiqueta):
+def separar_bonos_base(tabla, etiqueta, anio_actual=None):
     """Deja solo los bonos de enero a diciembre del año de esta base.
 
-    El año base es el año de pago más frecuente del archivo. Cada pago se
-    asigna al mes anterior; enero y febrero del año siguiente van a diciembre
-    del año base y los pagos que caen fuera de ese año se quitan.
+    El año base sale de anio_actual según la etiqueta (actual / anterior /
+    hace dos años). Si no hay anio_actual, se infiere de las fechas (marzo a
+    diciembre). Cada pago se asigna al mes anterior; enero y febrero del año
+    siguiente van a diciembre del año base.
     """
     trabajo = tabla.copy()
     col_fecha = _buscar_columna_opcional(trabajo, "Fecha")
@@ -189,7 +201,11 @@ def separar_bonos_base(tabla, etiqueta):
         )
         pagos.append((None, mes))
 
-    anio_base = _anio_base_por_fechas(anio for anio, _mes in pagos)
+    atras = ANIOS_ATRAS_BASE_BONOS.get(etiqueta)
+    if anio_actual is not None and atras is not None:
+        anio_base = int(anio_actual) - int(atras)
+    else:
+        anio_base = _anio_base_por_fechas(pagos)
     trabajo[COLUMNA_BASE_BONOS] = etiqueta
     if anio_base is None:
         trabajo[COLUMNA_ANIO_BONO] = None
@@ -261,6 +277,7 @@ def generar_comision_fase2(
     hojas_bonos_dos_anios=None,
     ruta_comision_dos_anios=None,
     hojas_comision_dos_anios=None,
+    anio_actual=None,
 ):
     _avisar(actualizar_estado, "Leyendo Reporte VIDA Final...", 6)
     df_vida = leer_reporte(ruta_vida, hojas_vida)
@@ -333,7 +350,9 @@ def generar_comision_fase2(
             )
         else:
             tabla = conservar_pagos_bonos(df_origen)
-        tabla, anio_base = separar_bonos_base(tabla, etiqueta)
+        tabla, anio_base = separar_bonos_base(
+            tabla, etiqueta, anio_actual=anio_actual
+        )
         avisos.extend(avisos_cpto_sin_catalogo(tabla))
         hojas_bonos.append((_nombre_hoja_bonos(anio_base, etiqueta), tabla))
     tabla_bonos = hojas_bonos
