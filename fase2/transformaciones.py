@@ -601,13 +601,17 @@ def _agregar_nueva_clasif(salida):
 
 
 def conservar_pagos_bonos(df):
-    """Copia una base FY tal cual (ya cruzada hasta Ramo) y solo calcula Nueva clasif.
+    """Copia una base FY tal cual (ya cruzada hasta Ramo).
 
     No vuelve a pasar Dist ni PFPM: Promotoria, Prima, Póliza, Prom_Agte,
-    Ini_Ren y Ramo se conservan como vienen en el archivo.
+    Ini_Ren y Ramo se conservan como vienen. Si el archivo ya trae
+    «Nueva clasif» (aunque esté a la derecha de Ramo), se respeta;
+    si no, se calcula.
     """
     if df is None or df.empty:
         return df.copy() if df is not None else pd.DataFrame()
+    col_nueva = _buscar_columna_opcional(df, "Nueva clasif")
+    nueva_vals = df[col_nueva].copy() if col_nueva is not None else None
     salida = _recortar_hasta_ramo(df)
     for nombre in ("Promotoria", "Prima", "Póliza", "Agente", "Cpto", "Prom_Agte"):
         _buscar_columna(salida, nombre, origen="Bonos FY")
@@ -619,6 +623,9 @@ def conservar_pagos_bonos(df):
         )
     if col_ramo != "Ramo_clasif":
         salida["Ramo_clasif"] = salida[col_ramo]
+    if nueva_vals is not None:
+        salida["Nueva clasif"] = list(nueva_vals)
+        return salida
     return _agregar_nueva_clasif(salida)
 
 

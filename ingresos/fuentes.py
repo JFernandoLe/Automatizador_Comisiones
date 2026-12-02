@@ -12,6 +12,7 @@ from fase2.transformaciones import (
     CLASIF_APOYO,
     CLASIF_BONO,
     CLASIF_CONVENIO,
+    INI_APOYO_COMERCIAL,
     clasificar_nueva_clasif,
     fila_aviso_bonos,
     _figura_resumen,
@@ -584,6 +585,8 @@ def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
     bases = _columna_completa(df, COLUMNA_BASE_BONOS) or [None] * n_filas
     anios_asignados = _columna_completa(df, COLUMNA_ANIO_BONO)
     meses_asignados = _columna_completa(df, COLUMNA_MES_BONO)
+    # Nueva clasif se lee del sheet completo (antes del recorte) para no perderla.
+    clasifs = _columna_completa(df, "Nueva clasif")
     anio_hoja = _anio_desde_nombre_hoja(hoja)
     df = _recortar_tabla_bonos(df)
     if df.empty:
@@ -632,20 +635,24 @@ def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
         ramo = catalogo or original
         ini_raw = _valor_pos(df, pos, idx_ini)
         desc = _valor_pos(df, pos, idx_desc)
-        clasif = _valor_pos(df, pos, idx_clasif)
-        if not clasif or str(clasif).strip() in {"", "nan", "None"}:
+        clasif = None
+        if clasifs is not None and pos < len(clasifs):
+            clasif = clasifs[pos]
+        if clasif is None or _es_vacio_bono(clasif):
+            clasif = _valor_pos(df, pos, idx_clasif)
+        if clasif is None or _es_vacio_bono(clasif):
             clasif = clasificar_nueva_clasif(ini_raw, desc)
         clasif_n = _norm_nombre(clasif)
-        if clasif_n.startswith("APOYO"):
+        resumido = _ini_ren_resumen(ini_raw)
+        # Respeta Nueva clasif del CommiFlow (Apoyo Comercial / Convenios).
+        if "APOYO" in clasif_n or resumido in INI_APOYO_COMERCIAL:
             concepto = CONCEPTO_APOYO
             ini = None
-        elif clasif_n.startswith("CONVENIO"):
+        elif "CONVENIO" in clasif_n:
             concepto = CONCEPTO_CONVENIO
             ini = None
         else:
-            # Toda fila de la base de bonos cuenta: no se descarta por Ini_Ren.
             concepto = CONCEPTO_BONO
-            resumido = _ini_ren_resumen(ini_raw)
             if resumido == "Primer Año":
                 ini = INI_PRIMER
             elif resumido == "Conservación":
