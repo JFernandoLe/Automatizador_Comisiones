@@ -2874,24 +2874,37 @@ class VentanaPrincipal:
         self._ejecutar_en_hilo(lambda: self._worker_proceso_total(contexto))
 
     def _preparar_proceso_total(self):
-        faltantes_proceso = [
-            etiqueta
-            for clave, etiqueta in (
-                ("vida", "Base VIDA"),
-                ("gmm", "Base GMM"),
-                ("saa", "Archivo SAA"),
-                ("manuales", "Acumulado de Manuales"),
-                ("vlsp", "Archivo VLSP"),
-                ("tipo", "Catálogo información estatus pólizas"),
-                ("catalogos", "Catálogo MDTR"),
+        reportes_finales = self._reportes_finales_disponibles()
+        reusar_reportes = False
+        if reportes_finales:
+            reusar_reportes = messagebox.askyesno(
+                "Generar CommiFlow",
+                "Ya existen Reporte_VIDA_Final y Reporte_GMM_Final "
+                "(parquet o Excel de la pestaña 1).\n\n"
+                "¿Reutilizarlos y omitir Comisiones?\n\n"
+                "Sí = más rápido, usa los archivos ya generados.\n"
+                "No = vuelve a ejecutar Comisiones desde cero.",
             )
-            if not self.archivos.get(clave)
-        ]
-        if faltantes_proceso:
-            raise ValueError(
-                "Faltan archivos en la pestaña 1 · Comisiones:\n"
-                + "\n".join(f"• {item}" for item in faltantes_proceso)
-            )
+
+        if not reusar_reportes:
+            faltantes_proceso = [
+                etiqueta
+                for clave, etiqueta in (
+                    ("vida", "Base VIDA"),
+                    ("gmm", "Base GMM"),
+                    ("saa", "Archivo SAA"),
+                    ("manuales", "Acumulado de Manuales"),
+                    ("vlsp", "Archivo VLSP"),
+                    ("tipo", "Catálogo información estatus pólizas"),
+                    ("catalogos", "Catálogo MDTR"),
+                )
+                if not self.archivos.get(clave)
+            ]
+            if faltantes_proceso:
+                raise ValueError(
+                    "Faltan archivos en la pestaña 1 · Comisiones:\n"
+                    + "\n".join(f"• {item}" for item in faltantes_proceso)
+                )
 
         faltantes_fase2 = [
             etiqueta
@@ -2999,7 +3012,18 @@ class VentanaPrincipal:
             "archivos_anp": archivos_anp,
             "periodos_anp": periodos_anp,
             "hojas_anp": hojas_anp,
+            "reusar_reportes": bool(reusar_reportes and reportes_finales),
+            "reportes_finales": reportes_finales if reusar_reportes else None,
         }
+
+    def _reportes_finales_disponibles(self):
+        """Devuelve (vida, hojas_vida, gmm, hojas_gmm) si ya existen ambos reportes."""
+        try:
+            ruta_vida, hojas_vida = self._ruta_reporte_generado("VIDA")
+            ruta_gmm, hojas_gmm = self._ruta_reporte_generado("GMM")
+        except ValueError:
+            return None
+        return ruta_vida, hojas_vida, ruta_gmm, hojas_gmm
 
     @staticmethod
     def _ruta_reporte_generado(ramo):
@@ -3050,24 +3074,31 @@ class VentanaPrincipal:
         carpeta_temp = Path(tempfile.mkdtemp(prefix="commiflow_"))
         usados_internos = False
         try:
-            self._worker_bases(
-                mostrar_mensaje=False,
-                proceso_completo=True,
-                callback=self._reportar_etapa(2, 22),
-            )
-            self._worker_comisiones(
-                mostrar_mensaje=False,
-                proceso_completo=True,
-                callback=self._reportar_etapa(22, 36),
-            )
-            self._worker_reporte(
-                mostrar_mensaje=False,
-                proceso_completo=True,
-                callback=self._reportar_etapa(36, 50),
-            )
-            usados_internos = True
-            ruta_vida, hojas_vida = self._ruta_reporte_generado("VIDA")
-            ruta_gmm, hojas_gmm = self._ruta_reporte_generado("GMM")
+            if contexto.get("reusar_reportes") and contexto.get("reportes_finales"):
+                ruta_vida, hojas_vida, ruta_gmm, hojas_gmm = contexto["reportes_finales"]
+                self.actualizar_estado(
+                    "Reutilizando Reporte VIDA/GMM Final (se omite Comisiones)...",
+                    50,
+                )
+            else:
+                self._worker_bases(
+                    mostrar_mensaje=False,
+                    proceso_completo=True,
+                    callback=self._reportar_etapa(2, 22),
+                )
+                self._worker_comisiones(
+                    mostrar_mensaje=False,
+                    proceso_completo=True,
+                    callback=self._reportar_etapa(22, 36),
+                )
+                self._worker_reporte(
+                    mostrar_mensaje=False,
+                    proceso_completo=True,
+                    callback=self._reportar_etapa(36, 50),
+                )
+                usados_internos = True
+                ruta_vida, hojas_vida = self._ruta_reporte_generado("VIDA")
+                ruta_gmm, hojas_gmm = self._ruta_reporte_generado("GMM")
 
             ruta_comision = carpeta_temp / "Comision.xlsx"
             _ruta_comision, avisos_catalogo = generar_comision_fase2(
@@ -3089,8 +3120,9 @@ class VentanaPrincipal:
                 anio_actual=int(self.anio_ingresos.get() or datetime.now().year),
                 **self._kwargs_anios_previos_fase2(contexto["hojas_fase2"]),
             )
-            self._limpiar_reportes_intermedios()
-            usados_internos = False
+            if usados_internos:
+                self._limpiar_reportes_intermedios()
+                usados_internos = False
 
             ruta_primas = carpeta_temp / "Primas.xlsx"
             generar_primas(
