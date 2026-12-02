@@ -129,13 +129,16 @@ def _valor_detalle(valor):
 
 
 def _escribir_detalle(ws, df):
+    # Sin fuente por celda: en Detalle grande era el cuello de botella.
     for r_idx, fila in enumerate(dataframe_to_rows(df, index=False, header=True), start=1):
         for c_idx, valor in enumerate(fila, start=1):
-            celda = ws.cell(row=r_idx, column=c_idx, value=_valor_detalle(valor))
-            celda.font = FUENTE_TITULO if r_idx == 1 else FUENTE
+            ws.cell(row=r_idx, column=c_idx, value=_valor_detalle(valor))
+    for celda in ws[1]:
+        celda.font = FUENTE_TITULO
 
 
 def guardar_base_anp(detalle, resumen, ruta):
+    print(f"Guardando Base ANP ({len(detalle):,} filas detalle)...")
     wb = Workbook()
     ws_resumen = wb.active
     ws_resumen.title = "Resumen"
@@ -143,4 +146,5 @@ def guardar_base_anp(detalle, resumen, ruta):
     ws_detalle = wb.create_sheet("Detalle")
     _escribir_detalle(ws_detalle, detalle)
     wb.save(ruta)
+    print(f"Base ANP guardada: {ruta}")
     return str(ruta)

@@ -222,8 +222,14 @@ def aplicar_encabezado_anp(df):
 def limpiar_filas_resumen(df):
     if df is None or df.empty:
         return df
-    mask = df.astype(str).apply(lambda col: col.str.strip().str.upper())
-    subtotal = mask.eq("SUBTOTAL").any(axis=1)
+    # Solo revisa columnas de texto (evita astype(str) de todo el DF).
+    subtotal = pd.Series(False, index=df.index)
+    for col in df.columns:
+        serie = df[col]
+        if serie.dtype == object or pd.api.types.is_string_dtype(serie):
+            subtotal |= serie.astype(str).str.strip().str.upper().eq("SUBTOTAL")
+            if subtotal.any():
+                break
     if not subtotal.any():
         return df
     idx = subtotal.idxmax()
@@ -331,9 +337,11 @@ def procesar_archivo_anp(ruta, anio, mes, hojas_preferidas, pedir_columna=None):
         raise ValueError(
             "No se encontró la hoja 'Detalle pagado' ni hojas marcadas para este archivo."
         )
+    print(f"Procesando Detalle pagado: {Path(ruta).name}...")
     df = _leer_hojas_anp(ruta, hojas)
     if df is None or df.empty:
         raise ValueError("No se encontraron datos en la hoja de detalle.")
+    print(f"  Filas tras encabezado: {len(df):,}")
 
     df = limpiar_filas_resumen(df)
     df = df.dropna(how="all").reset_index(drop=True)
@@ -359,11 +367,16 @@ def procesar_archivo_anp(ruta, anio, mes, hojas_preferidas, pedir_columna=None):
     col_producto = _resolver_columna(
         df, encontrar_columna_producto(df.columns), "Producto", ruta, pedir_columna
     )
+    print(
+        f"  Columnas: pago={col_pago!r}, promotor={col_promotor!r}, "
+        f"pna={col_pna!r}, producto={col_producto!r}"
+    )
 
     df[col_pago] = pd.to_datetime(df[col_pago], errors="coerce")
-    df[col_pago] = df[col_pago].apply(
-        lambda valor: ajustar_fecha_pago(valor, anio, mes)
-    )
+    df[col_pago] = [
+        ajustar_fecha_pago(valor, anio, mes) for valor in df[col_pago].tolist()
+    ]
+    df[col_pago] = pd.to_datetime(df[col_pago], errors="coerce")
     df["Clave_Promotor"] = df[col_promotor].map(_clave_promotor)
     df["PNA"] = pd.to_numeric(df[col_pna], errors="coerce").fillna(0)
     df["Ramo_ANP"] = df[col_producto].map(ramo_desde_producto)
