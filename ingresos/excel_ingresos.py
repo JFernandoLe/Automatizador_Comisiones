@@ -284,15 +284,18 @@ def _formula_suma(anio_expr, mes_expr, concepto, ramo, ini_ren, fuente=None):
     return f"=IFERROR({cuerpo}/1000000,0)"
 
 
-def _formula_bono_primer_promotor(anio_expr, mes_expr, ramo):
-    """Bono 1er año en Filtro Promotor: Ini_Ren Primer Año, sin filtrar Nueva clasif.
+def _formula_bono_primer_promotor(anio_expr, mes_expr, ramo, con_convenio=False):
+    """Bono 1er año en Filtro Promotor (Ini_Ren Primer Año).
 
-    Equivale a BONO 1ER AÑO + CONVENIO (en CommiFlow los convenios también son
-    Primer Año; no se exige Nueva clasif = Bonos).
+    FY: BONO 1ER + CONVENIO (sin filtrar Nueva clasif = Bonos).
+    YTD: solo BONO 1ER — los convenios son casi todos Vida y si se suman
+    aquí el YTD Vida 1er deja de cuadrar (GMM sí cuadra porque no tiene).
     """
-    bono = _formula_suma(anio_expr, mes_expr, CONCEPTO_BONO, ramo, INI_PRIMER)[1:]
+    bono = _formula_suma(anio_expr, mes_expr, CONCEPTO_BONO, ramo, INI_PRIMER)
+    if not con_convenio:
+        return bono
     convenio = _formula_suma(anio_expr, mes_expr, CONCEPTO_CONVENIO, ramo, None)[1:]
-    return f"=IFERROR(({bono})+({convenio}),0)"
+    return f"=IFERROR(({bono[1:]})+({convenio}),0)"
 
 
 def _fuente_prima_promotor(concepto, ramo, ini):
@@ -534,24 +537,27 @@ def _aplicar_promotor(ws):
     for bloque in HOJA2_BLOQUES:
         for fila, (concepto, ramo, ini, prima_fila) in bloque["filas"].items():
             fuente = _fuente_prima_promotor(concepto, ramo, ini)
-            # Fila 18 = bono 1er año: Ini_Ren Primer Año (BONO+CONVENIO), sin
-            # exigir Nueva clasif = Bonos — solo en Filtro Promotor.
+            # Fila 18 = bono 1er año (solo Filtro Promotor).
+            # FY: BONO 1ER + CONVENIO. YTD: solo BONO 1ER (Vida no debe
+            # cargar convenios en el YTD; GMM ya cuadraba sin ellos).
             if fila == 18 and concepto == CONCEPTO_BONO and ini == INI_PRIMER:
                 ws[f"{bloque['anio_ant2']}{fila}"] = _formula_bono_primer_promotor(
-                    _anio_param(-2), None, ramo
+                    _anio_param(-2), None, ramo, con_convenio=True
                 )
                 ws[f"{bloque['anio_ant1']}{fila}"] = _formula_bono_primer_promotor(
-                    _anio_param(-1), None, ramo
+                    _anio_param(-1), None, ramo, con_convenio=True
                 )
                 ws[f"{bloque['ytd_ant1']}{fila}"] = _formula_bono_primer_promotor(
                     _anio_param(-1),
                     '"<="&Parametros!$B$2',
                     ramo,
+                    con_convenio=False,
                 )
                 ws[f"{bloque['ytd_act']}{fila}"] = _formula_bono_primer_promotor(
                     _anio_param(0),
                     '"<="&Parametros!$B$2',
                     ramo,
+                    con_convenio=False,
                 )
             else:
                 ws[f"{bloque['anio_ant2']}{fila}"] = _formula_suma(
