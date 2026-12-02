@@ -10,6 +10,7 @@ from fase2.transformaciones import (
     COLUMNA_BASE_BONOS,
     COLUMNA_MES_BONO,
     CLASIF_APOYO,
+    CLASIF_BONO,
     CLASIF_CONVENIO,
     INI_APOYO_COMERCIAL,
     PREFIJO_CONVENIO,
@@ -647,22 +648,29 @@ def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
         clasif_n = "" if clasif is None or _es_vacio_bono(clasif) else _norm_nombre(clasif)
         resumido = _ini_ren_resumen(ini_raw)
         desc_n = _norm_nombre(desc) if desc is not None else ""
-        # Convenios / Apoyos antes que Bonos. Ini_Ren de apoyo siempre gana
-        # (aunque Nueva clasif venga mal); convenio = clasif o Primer Año + prefijo.
-        if "CONVENIO" in clasif_n or clasif_n == _norm_nombre(CLASIF_CONVENIO):
+        # Nueva clasif del CommiFlow manda. Bonos 1er año = Nueva clasif «Bonos»
+        # + Ini_Ren «Primer Año» (no se reclasifica a convenio por Desc).
+        if "CONVENIO" in clasif_n:
             concepto = CONCEPTO_CONVENIO
             ini = None
-        elif (
-            resumido == "Primer Año"
-            and desc_n.startswith(PREFIJO_CONVENIO)
-        ):
-            concepto = CONCEPTO_CONVENIO
-            ini = None
-        elif "APOYO" in clasif_n or clasif_n == _norm_nombre(CLASIF_APOYO):
+        elif "APOYO" in clasif_n:
             concepto = CONCEPTO_APOYO
             ini = None
+        elif clasif_n.startswith("BONO") or clasif_n == _norm_nombre(CLASIF_BONO):
+            concepto = CONCEPTO_BONO
+            if resumido == "Primer Año":
+                ini = INI_PRIMER
+            elif resumido == "Conservación":
+                ini = INI_RENOV
+            else:
+                ini = _ini_tabla(ini_raw)
+                if ini == INI_OTROS:
+                    ini = None
         elif resumido in INI_APOYO_COMERCIAL:
             concepto = CONCEPTO_APOYO
+            ini = None
+        elif resumido == "Primer Año" and desc_n.startswith(PREFIJO_CONVENIO):
+            concepto = CONCEPTO_CONVENIO
             ini = None
         else:
             concepto = CONCEPTO_BONO
@@ -691,21 +699,25 @@ def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
             if meses_asignados is not None and pos < len(meses_asignados)
             else None
         )
-        # Preferir Año/Mes bono del CommiFlow. Si faltan, o si hay Fecha de
-        # pago, se recalcula con desfase (−1 mes; ene/feb del año siguiente →
-        # dic del año base). No se descarta la fila si el año cae en otro FY:
-        # ene/feb suelen ir al año anterior y deben entrar al FY correspondiente.
-        fecha = _parsear_fecha_bono(_valor_pos(df, pos, idx_fecha))
-        if fecha is not None:
-            anio_fila, mes = _mes_bono(int(fecha.year), int(fecha.month), anio_base)
-        elif anio_fila is None or mes is None:
-            mes_pago = _mes_numero(_valor_pos(df, pos, idx_mes))
-            anio_pago = anio_hoja or anio_base or anio
+        # Año/Mes bono del CommiFlow tal cual (ya traen el desfase). Solo si
+        # faltan se calculan con Fecha/Mes.
+        if anio_fila is None or mes is None:
+            fecha = _parsear_fecha_bono(_valor_pos(df, pos, idx_fecha))
+            anio_pago = int(fecha.year) if fecha is not None else None
+            mes_pago = int(fecha.month) if fecha is not None else None
+            if mes_pago is None:
+                mes_pago = _mes_numero(_valor_pos(df, pos, idx_mes))
+            if anio_pago is None:
+                anio_pago = anio_hoja or anio_base or anio
             anio_calc, mes_calc = _mes_bono(anio_pago, mes_pago, anio_base)
             if anio_fila is None:
                 anio_fila = anio_calc
             if mes is None:
                 mes = mes_calc
+        # La hoja Pagos_de_Bonos YYYY define el FY: todo lo de esa hoja cuenta
+        # en ese año (como al sumar en CommiFlow filtrando la pestaña).
+        if anio_hoja is not None:
+            anio_fila = anio_hoja
         if anio_fila is None or mes is None:
             continue
 
