@@ -396,9 +396,13 @@ def _aplicar_tablero(ws, anio, mes_corte):
 
     for fila, (concepto, ramo, ini) in HOJA1_HOJAS.items():
         for col, mes, offset in COLUMNAS_MES_H1:
-            ws[f"{col}{fila}"] = _formula_suma(
-                _anio_param(offset), mes, concepto, ramo, ini
-            )
+            # Meses posteriores al corte quedan en 0 (YTD agosto ⇒ sep…dic vacíos).
+            if int(mes) > int(mes_corte):
+                ws[f"{col}{fila}"] = 0
+            else:
+                ws[f"{col}{fila}"] = _formula_suma(
+                    _anio_param(offset), mes, concepto, ramo, ini
+                )
             ws[f"{col}{fila}"].number_format = FORMATO_MONTO
         for col, offset in HOJA1_YTD:
             ws[f"{col}{fila}"] = _formula_suma(

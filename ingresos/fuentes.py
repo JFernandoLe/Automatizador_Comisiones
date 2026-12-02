@@ -10,10 +10,9 @@ from fase2.transformaciones import (
     COLUMNA_BASE_BONOS,
     COLUMNA_MES_BONO,
     CLASIF_APOYO,
-    CLASIF_BONO,
     CLASIF_CONVENIO,
     INI_APOYO_COMERCIAL,
-    clasificar_nueva_clasif,
+    PREFIJO_CONVENIO,
     fila_aviso_bonos,
     _figura_resumen,
     _ini_ren_resumen,
@@ -647,22 +646,22 @@ def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
             clasif = _valor_pos(df, pos, idx_clasif)
         clasif_n = "" if clasif is None or _es_vacio_bono(clasif) else _norm_nombre(clasif)
         resumido = _ini_ren_resumen(ini_raw)
-        calc_n = _norm_nombre(clasificar_nueva_clasif(ini_raw, desc))
-        # 1) Nueva clasif del CommiFlow manda (Convenios / Apoyo Comercial).
-        if "CONVENIO" in clasif_n:
+        desc_n = _norm_nombre(desc) if desc is not None else ""
+        # Convenios / Apoyos antes que Bonos. Ini_Ren de apoyo siempre gana
+        # (aunque Nueva clasif venga mal); convenio = clasif o Primer Año + prefijo.
+        if "CONVENIO" in clasif_n or clasif_n == _norm_nombre(CLASIF_CONVENIO):
             concepto = CONCEPTO_CONVENIO
             ini = None
-        elif "APOYO" in clasif_n:
+        elif (
+            resumido == "Primer Año"
+            and desc_n.startswith(PREFIJO_CONVENIO)
+        ):
+            concepto = CONCEPTO_CONVENIO
+            ini = None
+        elif "APOYO" in clasif_n or clasif_n == _norm_nombre(CLASIF_APOYO):
             concepto = CONCEPTO_APOYO
             ini = None
-        # 2) Si viene vacía o genérica («Bonos»), se infiere (Primer Año +
-        #    COMPENSACION EXTRAORDINARIA → convenio; Ini_Ren de apoyo → apoyo).
-        elif (not clasif_n or clasif_n.startswith("BONO")) and "CONVENIO" in calc_n:
-            concepto = CONCEPTO_CONVENIO
-            ini = None
-        elif (not clasif_n or clasif_n.startswith("BONO")) and (
-            "APOYO" in calc_n or resumido in INI_APOYO_COMERCIAL
-        ):
+        elif resumido in INI_APOYO_COMERCIAL:
             concepto = CONCEPTO_APOYO
             ini = None
         else:
@@ -672,9 +671,15 @@ def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
             elif resumido == "Conservación":
                 ini = INI_RENOV
             else:
-                # Amplía aliases (1ER. AÑO, RENOVACIÓN, etc.) para que el bono
-                # entre en filas 1er/Renov y mes ↔ YTD cuadren.
                 ini = _ini_tabla(ini_raw)
+                if ini == INI_OTROS:
+                    ini = None
+
+        anio_base, _con_base = _anio_base_bonos(bases[pos], anio)
+        if anio_hoja is not None:
+            anio_base = anio_hoja
+        elif anio_base is None:
+            anio_base = anio
 
         anio_fila = (
             _a_entero(anios_asignados[pos])
@@ -686,25 +691,21 @@ def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
             if meses_asignados is not None and pos < len(meses_asignados)
             else None
         )
-        # Si Año/Mes bono vienen vacíos (o la hoja no los trae), se recalculan
-        # con Fecha/Mes. El año de la hoja (Pagos_de_Bonos 2024) fija la base.
-        if anio_fila is None or mes is None:
-            fecha = _parsear_fecha_bono(_valor_pos(df, pos, idx_fecha))
-            anio_pago = int(fecha.year) if fecha is not None else None
-            mes_pago = int(fecha.month) if fecha is not None else None
-            if mes_pago is None:
-                mes_pago = _mes_numero(_valor_pos(df, pos, idx_mes))
-            if anio_pago is None:
-                anio_pago = anio_hoja or anio
-            anio_base, _con_base = _anio_base_bonos(bases[pos], anio)
-            if anio_hoja is not None:
-                anio_base = anio_hoja
+        # La Fecha de pago manda: se aplica el desfase (−1 mes; ene/feb del
+        # año siguiente → dic del año de la hoja). Evita dejar septiembre
+        # con pagos que pertenecen a agosto.
+        fecha = _parsear_fecha_bono(_valor_pos(df, pos, idx_fecha))
+        if fecha is not None:
+            anio_fila, mes = _mes_bono(int(fecha.year), int(fecha.month), anio_base)
+        elif anio_fila is None or mes is None:
+            mes_pago = _mes_numero(_valor_pos(df, pos, idx_mes))
+            anio_pago = anio_hoja or anio_base or anio
             anio_calc, mes_calc = _mes_bono(anio_pago, mes_pago, anio_base)
             if anio_fila is None:
                 anio_fila = anio_calc
             if mes is None:
                 mes = mes_calc
-        # Cada hoja Pagos_de_Bonos YYYY solo aporta ese año (evita doble conteo).
+        # Cada hoja Pagos_de_Bonos YYYY solo aporta ese año.
         if anio_hoja is not None and anio_fila is not None and int(anio_fila) != int(anio_hoja):
             continue
         if anio_fila is None or mes is None:
