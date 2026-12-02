@@ -617,17 +617,19 @@ def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
         figura = _valor_pos(df, pos, idx_figura)
         if _es_vacio_bono(figura) and _es_vacio_bono(_valor_pos(df, pos, idx_importe)):
             continue
+        # Único filtro de figura: se omiten agentes; todo lo demás (promotor)
+        # entra a Datos. Misma regla para 2024, 2025 y 2026.
+        if _es_agente(figura):
+            continue
         if not _es_promotor(figura):
-            if avisos is not None and not _es_agente(figura):
+            if avisos is not None:
                 avisos.append(fila_aviso_bonos(df, pos))
             continue
         valores_ramo = [_valor_pos(df, pos, indice) for indice in idx_ramo]
         if df.shape[1] > COL_EXCEL_RAMO_X:
             valores_ramo.append(_valor_pos(df, pos, COL_EXCEL_RAMO_X))
-        catalogo, _original = _clasificar_ramos(valores_ramo)
-        ramo = catalogo
-        if not ramo:
-            continue
+        catalogo, original = _clasificar_ramos(valores_ramo)
+        ramo = catalogo or original
         ini_raw = _valor_pos(df, pos, idx_ini)
         desc = _valor_pos(df, pos, idx_desc)
         clasif = _valor_pos(df, pos, idx_clasif)
@@ -641,6 +643,7 @@ def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
             concepto = CONCEPTO_CONVENIO
             ini = None
         else:
+            # Toda fila de la base de bonos cuenta: no se descarta por Ini_Ren.
             concepto = CONCEPTO_BONO
             resumido = _ini_ren_resumen(ini_raw)
             if resumido == "Primer Año":
@@ -648,7 +651,7 @@ def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
             elif resumido == "Conservación":
                 ini = INI_RENOV
             else:
-                continue
+                ini = None
 
         anio_fila = (
             _a_entero(anios_asignados[pos])
