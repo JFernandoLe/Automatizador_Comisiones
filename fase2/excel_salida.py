@@ -210,8 +210,8 @@ def _escribir_bloque_combinaciones(ws, tablas, col_inicio):
     return columna
 
 
-def _escribir_pagos_bonos(wb, df, combinaciones=None):
-    ws = wb.create_sheet("Pagos_de_Bonos")
+def _escribir_pagos_bonos(wb, df, combinaciones=None, nombre="Pagos_de_Bonos"):
+    ws = wb.create_sheet(nombre)
     for indice, nombre in enumerate(df.columns, start=1):
         celda = ws.cell(row=1, column=indice, value=_nombre_columna_bonos(nombre))
         celda.font = FUENTE_TITULO
@@ -330,6 +330,10 @@ def guardar_comision(
         _escribir_comision_base(
             wb, df_base_dos_anios, nombre_base="Comision Base Hace dos años"
         )
-    _escribir_pagos_bonos(wb, df_bonos, combinaciones=combinaciones)
+    hojas_bonos = (
+        df_bonos if isinstance(df_bonos, list) else [("Pagos_de_Bonos", df_bonos)]
+    )
+    for nombre, tabla in hojas_bonos:
+        _escribir_pagos_bonos(wb, tabla, combinaciones=combinaciones, nombre=nombre)
     wb.save(ruta)
     return ruta

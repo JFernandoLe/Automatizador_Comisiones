@@ -12,6 +12,11 @@ ANIOS_ATRAS_BASE_BONOS = {
     BASE_BONOS_ANTERIOR: 1,
     BASE_BONOS_DOS_ANIOS: 2,
 }
+# Año y mes de venta ya asignados (pago desfasado un mes; ene/feb del año
+# siguiente van a diciembre de la base).
+COLUMNA_ANIO_BONO = "Año bono"
+COLUMNA_MES_BONO = "Mes bono"
+NOMBRE_HOJA_BONOS = "Pagos_de_Bonos"
 
 COL_CLAVE = "CLAVE CON CAMBIO DE PF A PM"
 COL_PROMOTORIA = "PROMOTORIA"

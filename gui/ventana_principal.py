@@ -587,8 +587,9 @@ class VentanaPrincipal:
             "Cruza el reporte VIDA / GMM con Distribución Comercial, catálogos y "
             "Bonos para armar los Pagos de Bonos del año actual, del año anterior "
             "y de hace dos años, junto con la Comisión Base.",
-            resultado="Comision.xlsx (Pagos_de_Bonos y Comision Base actual, anterior "
-            "y hace dos años).",
+            resultado="Comision.xlsx: una hoja Pagos_de_Bonos por año (cada base por "
+            "separado, de enero a diciembre) y Comision Base actual, anterior y "
+            "hace dos años.",
             pasos=(
                 "Cargue las referencias y los Bonos del año actual.",
                 "Cargue los Bonos de años anteriores con el año COMPLETO "
@@ -2672,7 +2673,8 @@ class VentanaPrincipal:
     def _aviso_fin_fase2(self, avisos):
         messagebox.showinfo(
             "CommiFlow",
-            "Fase 2 completada. Se generó Comision.xlsx con la hoja Pagos_de_Bonos.",
+            "Fase 2 completada. Se generó Comision.xlsx con una hoja "
+            "Pagos_de_Bonos por cada año (base).",
         )
         self._mostrar_aviso_catalogo(avisos)
 

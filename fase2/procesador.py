@@ -7,8 +7,12 @@ from fase2.transformaciones import (
     BASE_BONOS_ACTUAL,
     BASE_BONOS_ANTERIOR,
     BASE_BONOS_DOS_ANIOS,
+    COLUMNA_ANIO_BONO,
     COLUMNA_BASE_BONOS,
+    COLUMNA_MES_BONO,
     COLUMNAS_COMISION_BASE,
+    NOMBRE_HOJA_BONOS,
+    _buscar_columna_opcional,
     avisos_cpto_sin_catalogo,
     construir_comision_base,
     construir_pagos_bonos,
@@ -19,6 +23,7 @@ from fase2.transformaciones import (
     crear_pfpm_map,
     _norm_nombre,
 )
+from ingresos.fuentes import _mes_bono, _mes_numero, _parsear_fecha_bono
 from servicios.excel import leer_hojas_seleccionadas, obtener_hojas
 
 
@@ -138,6 +143,77 @@ def leer_comision_base_externa(ruta, hojas=None, etiqueta="Base de comisiones FY
     return pd.concat(bloques, ignore_index=True)
 
 
+def _anio_base_por_fechas(anios):
+    conteo = pd.Series([anio for anio in anios if anio is not None])
+    if conteo.empty:
+        return None
+    return int(conteo.mode().min())
+
+
+def separar_bonos_base(tabla, etiqueta):
+    """Deja solo los bonos de enero a diciembre del año de esta base.
+
+    El año base es el año de pago más frecuente del archivo. Cada pago se
+    asigna al mes anterior; enero y febrero del año siguiente van a diciembre
+    del año base y los pagos que caen fuera de ese año se quitan.
+    """
+    trabajo = tabla.copy()
+    col_fecha = _buscar_columna_opcional(trabajo, "Fecha")
+    col_mes = _buscar_columna_opcional(trabajo, "Mes")
+    pagos = []
+    for pos in range(len(trabajo)):
+        fecha = (
+            _parsear_fecha_bono(trabajo.iat[pos, trabajo.columns.get_loc(col_fecha)])
+            if col_fecha is not None
+            else None
+        )
+        if fecha is not None:
+            pagos.append((int(fecha.year), int(fecha.month)))
+            continue
+        mes = (
+            _mes_numero(trabajo.iat[pos, trabajo.columns.get_loc(col_mes)])
+            if col_mes is not None
+            else None
+        )
+        pagos.append((None, mes))
+
+    anio_base = _anio_base_por_fechas(anio for anio, _mes in pagos)
+    trabajo[COLUMNA_BASE_BONOS] = etiqueta
+    if anio_base is None:
+        trabajo[COLUMNA_ANIO_BONO] = None
+        trabajo[COLUMNA_MES_BONO] = None
+        return trabajo, None
+
+    anios, meses, conservar = [], [], []
+    for anio_pago, mes_pago in pagos:
+        if mes_pago is None:
+            anios.append(None)
+            meses.append(None)
+            conservar.append(False)
+            continue
+        anio, mes = _mes_bono(
+            anio_pago if anio_pago is not None else anio_base, mes_pago, anio_base
+        )
+        anios.append(anio)
+        meses.append(mes)
+        conservar.append(anio == anio_base)
+    trabajo[COLUMNA_ANIO_BONO] = anios
+    trabajo[COLUMNA_MES_BONO] = meses
+    trabajo = trabajo[conservar].reset_index(drop=True)
+    return trabajo, anio_base
+
+
+def _nombre_hoja_bonos(anio_base, etiqueta):
+    if anio_base is not None:
+        return f"{NOMBRE_HOJA_BONOS} {anio_base}"
+    sufijos = {
+        BASE_BONOS_ACTUAL: "",
+        BASE_BONOS_ANTERIOR: " Anterior",
+        BASE_BONOS_DOS_ANIOS: " Hace dos años",
+    }
+    return NOMBRE_HOJA_BONOS + sufijos.get(etiqueta, "")
+
+
 def cargar_clasificaciones(ruta, hojas):
     if not ruta:
         raise ValueError("Debe seleccionar el Catálogo de clasificaciones.")
@@ -218,23 +294,20 @@ def generar_comision_fase2(
             etiqueta="Base de comisiones FY de hace dos años",
         )
     _avisar(actualizar_estado, "Procesando Pagos de Bonos...", 84)
-    tabla_bonos = construir_pagos_bonos(df_bonos, dist_map, pfpm_map, clasif_map)
-    avisos = avisos_cpto_sin_catalogo(tabla_bonos)
-    tabla_bonos[COLUMNA_BASE_BONOS] = BASE_BONOS_ACTUAL
-    if df_bonos_anterior is not None and not df_bonos_anterior.empty:
-        tabla_bonos_ant = construir_pagos_bonos(
-            df_bonos_anterior, dist_map, pfpm_map, clasif_map
-        )
-        avisos.extend(avisos_cpto_sin_catalogo(tabla_bonos_ant))
-        tabla_bonos_ant[COLUMNA_BASE_BONOS] = BASE_BONOS_ANTERIOR
-        tabla_bonos = pd.concat([tabla_bonos, tabla_bonos_ant], ignore_index=True)
-    if df_bonos_dos is not None and not df_bonos_dos.empty:
-        tabla_bonos_dos = construir_pagos_bonos(
-            df_bonos_dos, dist_map, pfpm_map, clasif_map
-        )
-        avisos.extend(avisos_cpto_sin_catalogo(tabla_bonos_dos))
-        tabla_bonos_dos[COLUMNA_BASE_BONOS] = BASE_BONOS_DOS_ANIOS
-        tabla_bonos = pd.concat([tabla_bonos, tabla_bonos_dos], ignore_index=True)
+    hojas_bonos = []
+    avisos = []
+    for df_origen, etiqueta in (
+        (df_bonos, BASE_BONOS_ACTUAL),
+        (df_bonos_anterior, BASE_BONOS_ANTERIOR),
+        (df_bonos_dos, BASE_BONOS_DOS_ANIOS),
+    ):
+        if df_origen is None or (df_origen.empty and etiqueta != BASE_BONOS_ACTUAL):
+            continue
+        tabla = construir_pagos_bonos(df_origen, dist_map, pfpm_map, clasif_map)
+        tabla, anio_base = separar_bonos_base(tabla, etiqueta)
+        avisos.extend(avisos_cpto_sin_catalogo(tabla))
+        hojas_bonos.append((_nombre_hoja_bonos(anio_base, etiqueta), tabla))
+    tabla_bonos = hojas_bonos
 
     _avisar(actualizar_estado, "Generando Comision.xlsx...", 93)
     ruta = guardar_comision(
@@ -250,7 +323,7 @@ def generar_comision_fase2(
     _avisar(actualizar_estado, "Fase 2 generada", 100)
     print(
         f"VIDA filas: {len(tabla_vida):,} | GMM filas: {len(tabla_gmm):,} | "
-        f"Bonos filas: {len(tabla_bonos):,}"
+        + " | ".join(f"{nombre}: {len(tabla):,}" for nombre, tabla in tabla_bonos)
     )
     print(f"Archivo generado: {ruta}")
     return ruta, avisos
