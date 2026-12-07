@@ -132,6 +132,7 @@ class VentanaPrincipal:
         self.archivos_ingresos = {"actual": None, "anterior": None, "dos": None}
         self.anio_ingresos = tk.IntVar(value=datetime.now().year)
         self.mes_corte_ingresos = tk.IntVar(value=datetime.now().month)
+        self.nivel_ingresos = tk.StringVar(value="promotor")
         self.checks_anp = []
         self.checks_anp_anterior = []
         self.checks_anp_dos = []
@@ -1615,10 +1616,10 @@ class VentanaPrincipal:
             6,
             "Ingresos vs Ventas",
             "Arma el reporte final de Ingresos vs Ventas a partir del CommiFlow, "
-            "con filtro por promotor o TOTAL. Las cifras de las tablas están en MDP.",
+            "con filtro por promotor o agente. Las cifras de las tablas están en MDP.",
             resultado="Excel de Ingresos vs Ventas (hojas Filtro, Parametros y Datos).",
             pasos=(
-                "Confirme el año y el mes de corte.",
+                "Confirme el año, el mes de corte y el nivel (Promotor por defecto).",
                 "El CommiFlow del año actual se carga solo al terminar la pestaña 5. "
                 "Si lo generó en otra sesión, selecciónelo.",
                 "Pulse «Generar Ingresos vs Ventas».",
@@ -1651,6 +1652,19 @@ class VentanaPrincipal:
         )
         self.combo_mes_ingresos.set(MESES_INV[self.mes_corte_ingresos.get()])
         self.combo_mes_ingresos.pack(side="left", padx=(8, 0))
+        ttk.Label(fila, text="Nivel").pack(side="left", padx=(18, 0))
+        ttk.Radiobutton(
+            fila,
+            text="Promotor",
+            value="promotor",
+            variable=self.nivel_ingresos,
+        ).pack(side="left", padx=(8, 0))
+        ttk.Radiobutton(
+            fila,
+            text="Agente",
+            value="agente",
+            variable=self.nivel_ingresos,
+        ).pack(side="left", padx=(8, 0))
 
         crear_seccion(contenido, "CommiFlow del año actual")
         self.entrada_ing_actual = crear_selector_archivo(
@@ -2694,13 +2708,23 @@ class VentanaPrincipal:
         )
         self._mostrar_aviso_catalogo(avisos)
 
-    def _aviso_fin_ingresos(self, ruta, avisos):
+    def _aviso_fin_ingresos(self, ruta, avisos, nivel="promotor"):
+        if nivel == "agente":
+            detalle = (
+                "En la hoja Filtro elija TOTAL o un agente. "
+                "ANP no viene a nivel agente (Detalle solo tiene clave de promotor). "
+                "Año y mes de corte se pueden cambiar en Parametros."
+            )
+        else:
+            detalle = (
+                "En la hoja Filtro elija TOTAL o un promotor. "
+                "Año y mes de corte se pueden cambiar en Parametros."
+            )
         messagebox.showinfo(
             "CommiFlow",
             "Se generó Ingresos vs Ventas.\n\n"
             f"{ruta}\n\n"
-            "En la hoja Filtro elija TOTAL o un promotor. "
-            "Año y mes de corte se pueden cambiar en Parametros.",
+            f"{detalle}",
         )
         self._mostrar_aviso_catalogo(avisos)
 
@@ -3181,25 +3205,43 @@ class VentanaPrincipal:
         if not mes:
             messagebox.showerror("Ingresos vs Ventas", "Seleccione el mes de corte.")
             return
+        nivel = (self.nivel_ingresos.get() or "promotor").strip().lower()
+        if nivel not in {"promotor", "agente"}:
+            nivel = "promotor"
+        nombre_default = (
+            "Ingresos vs Ventas Agente.xlsx"
+            if nivel == "agente"
+            else "Ingresos vs Ventas.xlsx"
+        )
         ruta_salida = filedialog.asksaveasfilename(
             title="Guardar Ingresos vs Ventas",
             defaultextension=".xlsx",
             filetypes=[("Excel", "*.xlsx")],
-            initialfile="Ingresos vs Ventas.xlsx",
+            initialfile=nombre_default,
             initialdir=str(RAIZ_PROYECTO),
         )
         if not ruta_salida:
             return
         self._ejecutar_en_hilo(
-            lambda: self._worker_ingresos(int(self.anio_ingresos.get()), mes, ruta_salida)
+            lambda: self._worker_ingresos(
+                int(self.anio_ingresos.get()), mes, ruta_salida, nivel
+            )
         )
 
-    def _worker_ingresos(self, anio, mes, ruta_salida):
+    def _worker_ingresos(self, anio, mes, ruta_salida, nivel="promotor"):
         self.root.after(0, lambda: self._set_ejecutando(True))
         self._progreso_global = True
         self._progreso_minimo = 0
-        self.actualizar_estado("Iniciando Ingresos vs Ventas...", 0)
+        etiqueta = "Agente" if nivel == "agente" else "Promotor"
+        self.actualizar_estado(
+            f"Iniciando Ingresos vs Ventas ({etiqueta})...", 0
+        )
         try:
+            hojas_dist = None
+            try:
+                hojas_dist = self._hojas_fase2("dist", opcional=True)
+            except ValueError:
+                hojas_dist = None
             ruta, avisos = generar_ingresos(
                 anio,
                 mes,
@@ -3209,12 +3251,15 @@ class VentanaPrincipal:
                 ruta_salida=ruta_salida,
                 ruta_plantilla=str(RUTA_PLANTILLA),
                 actualizar_estado=self.actualizar_estado,
+                ruta_dist=self.archivos_fase2.get("dist"),
+                hojas_dist=hojas_dist,
+                nivel=nivel,
             )
             self.actualizar_estado("Ingresos vs Ventas generado", 100, "ok")
             avisos_copia = list(avisos or [])
             self.root.after(
                 0,
-                lambda: self._aviso_fin_ingresos(ruta, avisos_copia),
+                lambda: self._aviso_fin_ingresos(ruta, avisos_copia, nivel),
             )
         except Exception as error:
             self._manejar_error(error)

@@ -17,6 +17,9 @@ def generar_ingresos(
     ruta_salida="Ingresos vs Ventas.xlsx",
     ruta_plantilla=None,
     actualizar_estado=None,
+    ruta_dist=None,
+    hojas_dist=None,
+    nivel="promotor",
 ):
     if not anio_actual:
         raise ValueError("Debe indicar el año actual del reporte.")
@@ -28,12 +31,16 @@ def generar_ingresos(
         raise ValueError(f"No se encontró la plantilla: {plantilla}")
     if not archivo_actual:
         raise ValueError("Debe seleccionar el Excel del año actual (CommiFlow o bases).")
+    nivel = (nivel or "promotor").strip().lower()
+    if nivel not in {"promotor", "agente"}:
+        nivel = "promotor"
 
     def avisar(texto, progreso=None):
         if actualizar_estado:
             actualizar_estado(texto, progreso)
 
-    avisar("Consolidando bases de Ingresos vs Ventas...", 8)
+    etiqueta = "Agente" if nivel == "agente" else "Promotor"
+    avisar(f"Consolidando bases de Ingresos vs Ventas ({etiqueta})...", 8)
     paquetes = [
         (int(anio_actual), archivo_actual),
         (int(anio_actual) - 1, archivo_anterior),
@@ -41,7 +48,10 @@ def generar_ingresos(
     ]
     avisos = []
     datos = consolidar_datos(
-        paquetes, actualizar_estado=actualizar_estado, avisos=avisos
+        paquetes,
+        actualizar_estado=actualizar_estado,
+        avisos=avisos,
+        nivel=nivel,
     )
     avisar("Llenando plantilla...", 72)
     ruta = llenar_plantilla(
@@ -50,6 +60,9 @@ def generar_ingresos(
         datos,
         int(anio_actual),
         mes_corte,
+        ruta_dist=ruta_dist,
+        hojas_dist=hojas_dist,
+        nivel=nivel,
     )
     avisar("Ingresos vs Ventas generado", 100)
     return ruta, avisos

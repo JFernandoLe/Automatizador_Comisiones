@@ -55,6 +55,21 @@ COLUMNAS_MES_H1 = (
     ("AB", 7, 0),
     ("AC", 8, 0),
     ("AD", 9, 0),
+    ("AH", 10, -1),
+    ("AI", 11, -1),
+    ("AJ", 12, -1),
+    ("AL", 10, 0),
+    ("AM", 11, 0),
+    ("AN", 12, 0),
+)
+
+# Columnas de cada trimestre (+ separador izquierdo). Se ocultan si el corte
+# aún no alcanza ese trimestre: ene→solo 1Q; nov→1Q..4Q.
+TRIMESTRES_H1 = (
+    (1, ("D", "E", "F", "G", "H", "I", "J", "K", "L")),
+    (2, ("M", "N", "O", "P", "Q", "R", "S", "T", "U", "V")),
+    (3, ("W", "X", "Y", "Z", "AA", "AB", "AC", "AD", "AE", "AF")),
+    (4, ("AG", "AH", "AI", "AJ", "AK", "AL", "AM", "AN", "AO", "AP")),
 )
 
 HOJA1_HOJAS = {
@@ -99,7 +114,7 @@ HOJA1_PADRES = {
     21: (22, 23),
 }
 
-HOJA1_YTD = (("AH", -1), ("AI", 0))
+HOJA1_YTD = (("AQ", -1), ("AR", 0))
 
 # (fila, concepto, ramo, ini, prima_fila)
 HOJA2_BLOQUES = (
@@ -205,8 +220,16 @@ COLUMNAS_MONTO_H1 = (
     "AE",
     "AH",
     "AI",
+    "AJ",
+    "AK",
+    "AL",
+    "AM",
+    "AN",
+    "AO",
+    "AQ",
+    "AR",
 )
-COLUMNAS_CRECIMIENTO_H1 = ("L", "V", "AF", "AJ")
+COLUMNAS_CRECIMIENTO_H1 = ("L", "V", "AF", "AP", "AS")
 FILAS_DATOS_H2 = (9, 10, 11, 12, 14, 17, 18, 19, 21, 24, 25, 26, 28)
 RANGOS_ICONOS_H2 = ((9, 14), (17, 21), (24, 28))
 COLUMNAS_MONTO_H2 = (
@@ -316,7 +339,7 @@ def _anio_param(offset):
     return "Parametros!$B$5"
 
 
-def _escribir_parametros(wb, anio, mes_corte):
+def _escribir_parametros(wb, anio, mes_corte, nivel="promotor"):
     if "Parametros" in wb.sheetnames:
         del wb["Parametros"]
     ws = wb.create_sheet("Parametros", 0)
@@ -324,25 +347,79 @@ def _escribir_parametros(wb, anio, mes_corte):
     ws["B1"] = int(anio)
     ws["A2"] = "Mes corte"
     ws["B2"] = int(mes_corte)
-    ws["A3"] = "Promotor (se elige en la hoja de filtro)"
+    etiqueta = "Agente" if nivel == "agente" else "Promotor"
+    ws["A3"] = f"{etiqueta} (se elige en la hoja de filtro)"
     ws["A4"] = "Año anterior"
     ws["B4"] = "=B1-1"
     ws["A5"] = "Hace dos años"
     ws["B5"] = "=B1-2"
+    ws["A6"] = "Nivel"
+    ws["B6"] = etiqueta
     ws["C1"] = "Cambie el año o el mes de corte; las tablas se recalculan."
     ws.column_dimensions["A"].width = 28
     ws.column_dimensions["B"].width = 14
     ws.column_dimensions["C"].width = 54
 
 
-def _escribir_promotores(wb, claves):
+def _a_clave_promotor(valor):
+    if valor is None:
+        return None
+    try:
+        if pd_isna(valor):
+            return None
+    except (TypeError, ValueError):
+        pass
+    try:
+        return int(float(str(valor).strip()))
+    except (TypeError, ValueError):
+        texto = str(valor).strip()
+        return texto or None
+
+
+def _mapa_nombres_desde_dist(ruta_dist, hojas_dist, nivel="promotor"):
+    """Nombres desde Distribución Comercial.
+
+    Promotor: columna B → nombre en J.
+    Agente: columna A → nombre en J (mejor esfuerzo; si no hay, queda la clave).
+    """
+    if not ruta_dist or not hojas_dist:
+        return {}
+    from servicios.excel import leer_hojas_seleccionadas
+
+    try:
+        df = leer_hojas_seleccionadas(ruta_dist, hojas_dist, header=None)
+    except Exception:
+        return {}
+    if df is None or df.empty or df.shape[1] < 10:
+        return {}
+    col_clave = 0 if nivel == "agente" else 1
+    mapa = {}
+    for pos in range(len(df)):
+        clave = _a_clave_promotor(df.iat[pos, col_clave])
+        if clave is None:
+            continue
+        nombre = df.iat[pos, 9]  # columna J
+        if nombre is None or (isinstance(nombre, float) and pd_isna(nombre)):
+            continue
+        texto = str(nombre).strip()
+        if not texto or texto.upper() in {"NAN", "NONE"}:
+            continue
+        if clave not in mapa:
+            mapa[clave] = texto
+    return mapa
+
+
+def _escribir_promotores(wb, claves, nombres=None, nivel="promotor"):
     if "Promotores" in wb.sheetnames:
         del wb["Promotores"]
     ws = wb.create_sheet("Promotores", 1)
     ws["A1"] = "Clave"
     ws["B1"] = "Nombre"
     ws["A2"] = "TOTAL"
-    ws["B2"] = "Todos los promotores"
+    ws["B2"] = (
+        "Todos los agentes" if nivel == "agente" else "Todos los promotores"
+    )
+    nombres = nombres or {}
     unicos = []
     vistos = set()
     for clave in claves:
@@ -352,6 +429,10 @@ def _escribir_promotores(wb, claves):
         unicos.append(clave)
     for offset, clave in enumerate(sorted(unicos, key=lambda valor: (str(type(valor)), str(valor)))):
         ws.cell(row=3 + offset, column=1, value=clave)
+        clave_busqueda = _a_clave_promotor(clave)
+        nombre = nombres.get(clave_busqueda) or nombres.get(clave)
+        if nombre:
+            ws.cell(row=3 + offset, column=2, value=nombre)
     ultima = max(2, 2 + len(unicos))
     tabla = Table(displayName="Promotores", ref=f"A1:B{ultima}")
     tabla.tableStyleInfo = TableStyleInfo(name="TableStyleMedium2", showRowStripes=True)
@@ -394,23 +475,48 @@ def pd_isna(valor):
         return False
 
 
-def _aplicar_tablero(ws, anio, mes_corte):
+def _trimestres_visibles(mes_corte):
+    """1=ene-mar … 4=oct-dic. Con corte enero solo se ve 1Q."""
+    mes = max(1, min(12, int(mes_corte)))
+    return (mes - 1) // 3 + 1
+
+
+def _aplicar_visibilidad_trimestres(ws, mes_corte):
+    visibles = _trimestres_visibles(mes_corte)
+    for numero, columnas in TRIMESTRES_H1:
+        ocultar = numero > visibles
+        for col in columnas:
+            ws.column_dimensions[col].hidden = ocultar
+
+
+def _aplicar_tablero(ws, anio, mes_corte, nivel="promotor"):
     lista = ",".join(f'"{nombre}"' for nombre in MESES_NOMBRE)
-    ws["B1"] = f'=CONCATENATE("YTD ",CHOOSE(Parametros!$B$2,{lista}))'
+    ytd_mes = f'=CONCATENATE("YTD ",CHOOSE(Parametros!$B$2,{lista}))'
+    ws["B1"] = ytd_mes
+    # Encabezado YTD (AQ7:AS7); 4Q queda en AH7:AP7.
+    ws["AQ7"] = ytd_mes
+    ws["AH7"] = "4Q"
     ws["C3"] = "TOTAL"
-    ws["C4"] = '=IF(C3="TOTAL","Todos los promotores",IFERROR(VLOOKUP(C3,Promotores!A:B,2,FALSE),""))'
+    total_label = "Todos los agentes" if nivel == "agente" else "Todos los promotores"
+    ws["C4"] = (
+        f'=IF(C3="TOTAL","{total_label}",'
+        'IFERROR(VLOOKUP(C3,Promotores!A:B,2,FALSE),"")'
+        ")"
+    )
     ws["G8"] = "=Parametros!$B$4"
     ws["K8"] = "=Parametros!$B$1"
     ws["Q8"] = "=Parametros!$B$4"
     ws["U8"] = "=Parametros!$B$1"
     ws["AA8"] = "=Parametros!$B$4"
     ws["AE8"] = "=Parametros!$B$1"
-    ws["AH8"] = "=Parametros!$B$4"
-    ws["AI8"] = "=Parametros!$B$1"
+    ws["AK8"] = "=Parametros!$B$4"
+    ws["AO8"] = "=Parametros!$B$1"
+    ws["AQ8"] = "=Parametros!$B$4"
+    ws["AR8"] = "=Parametros!$B$1"
 
     for fila, (concepto, ramo, ini) in HOJA1_HOJAS.items():
         for col, mes, offset in COLUMNAS_MES_H1:
-            # Meses posteriores al corte quedan en 0 (YTD agosto ⇒ sep…dic vacíos).
+            # Meses posteriores al corte quedan en 0.
             if int(mes) > int(mes_corte):
                 ws[f"{col}{fila}"] = 0
             else:
@@ -428,23 +534,25 @@ def _aplicar_tablero(ws, anio, mes_corte):
             )
             ws[f"{col}{fila}"].number_format = FORMATO_MONTO
 
-    columnas_padre = [col for col, _mes, _off in COLUMNAS_MES_H1] + ["AH", "AI"]
+    columnas_padre = [col for col, _mes, _off in COLUMNAS_MES_H1] + ["AQ", "AR"]
     for fila, hijos in HOJA1_PADRES.items():
         for col in columnas_padre:
             ws[f"{col}{fila}"] = "=" + "+".join(f"{col}{hijo}" for hijo in hijos)
             ws[f"{col}{fila}"].number_format = FORMATO_MONTO
 
+    _aplicar_visibilidad_trimestres(ws, mes_corte)
     _formatear_tablero(ws)
 
+    etiqueta = "Agente" if nivel == "agente" else "Promotor"
     dv = DataValidation(
         type="list",
         formula1='INDIRECT("Promotores[Clave]")',
         allow_blank=False,
         showDropDown=False,
     )
-    dv.error = "Seleccione un promotor de la lista o TOTAL."
-    dv.errorTitle = "Promotor"
-    dv.prompt = "Promotor o TOTAL"
+    dv.error = f"Seleccione un {etiqueta.lower()} de la lista o TOTAL."
+    dv.errorTitle = etiqueta
+    dv.prompt = f"{etiqueta} o TOTAL"
     dv.promptTitle = "Filtro"
     ws.add_data_validation(dv)
     dv.add("C3")
@@ -714,23 +822,34 @@ def _formatear_promotor(ws):
     _centrar_hoja(ws)
 
 
-def llenar_plantilla(ruta_plantilla, ruta_salida, df_datos, anio, mes_corte):
+def llenar_plantilla(
+    ruta_plantilla,
+    ruta_salida,
+    df_datos,
+    anio,
+    mes_corte,
+    ruta_dist=None,
+    hojas_dist=None,
+    nivel="promotor",
+):
+    nivel = "agente" if (nivel or "").strip().lower() == "agente" else "promotor"
     shutil.copyfile(ruta_plantilla, ruta_salida)
     wb = load_workbook(ruta_salida)
-    _escribir_parametros(wb, anio, mes_corte)
+    _escribir_parametros(wb, anio, mes_corte, nivel=nivel)
     claves = []
     if df_datos is not None and not df_datos.empty:
         claves = list(df_datos["Promotoria"].dropna().unique())
         if not claves:
             claves = list(df_datos["Promotor"].dropna().unique())
-    _escribir_promotores(wb, claves)
+    nombres = _mapa_nombres_desde_dist(ruta_dist, hojas_dist, nivel=nivel)
+    _escribir_promotores(wb, claves, nombres=nombres, nivel=nivel)
     _escribir_datos(wb, df_datos)
     if HOJA_TABLERO not in wb.sheetnames or HOJA_PROMOTOR not in wb.sheetnames:
         raise ValueError(
             "La plantilla no contiene las hojas Filtro Ingresos vs Ventas "
             "y Filtro Promotor Ingresos."
         )
-    _aplicar_tablero(wb[HOJA_TABLERO], anio, mes_corte)
+    _aplicar_tablero(wb[HOJA_TABLERO], anio, mes_corte, nivel=nivel)
     _aplicar_promotor(wb[HOJA_PROMOTOR])
     for nombre in (HOJA_TABLERO, HOJA_PROMOTOR, "Parametros", "Promotores", "Datos"):
         if nombre in wb.sheetnames:

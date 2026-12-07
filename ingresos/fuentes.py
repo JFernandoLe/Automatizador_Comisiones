@@ -377,6 +377,11 @@ def _es_promotor(valor):
     return _figura_resumen(valor) == "PROMOTOR"
 
 
+def _nivel_figura(nivel):
+    texto = (nivel or "promotor").strip().lower()
+    return "agente" if texto == "agente" else "promotor"
+
+
 def _promotor(valor):
     entero = _a_entero(valor)
     if entero is not None:
@@ -498,7 +503,8 @@ def leer_datos_existente(ruta):
     return pd.DataFrame(columns=COLUMNAS_DATOS)
 
 
-def extraer_comision_base(ruta, anio):
+def extraer_comision_base(ruta, anio, nivel="promotor"):
+    nivel = _nivel_figura(nivel)
     try:
         hojas = [
             hoja
@@ -553,16 +559,23 @@ def extraer_comision_base(ruta, anio):
             }
         )
         if col_conducto:
-            trabajo = trabajo[trabajo["Conducto"].map(_es_promotor)]
+            if nivel == "agente":
+                trabajo = trabajo[trabajo["Conducto"].map(_es_agente)].copy()
+                # El filtro Excel sigue en Datos[Promotoria]; en modo agente
+                # esa columna lleva la CLAVE del agente.
+                trabajo["Promotor"] = trabajo["Clave"]
+                trabajo["Promotoria"] = trabajo["Clave"]
+            else:
+                trabajo = trabajo[trabajo["Conducto"].map(_es_promotor)]
         bloques.append(trabajo)
     if not bloques:
         return pd.DataFrame(columns=COLUMNAS_DATOS)
     return _filas(pd.concat(bloques, ignore_index=True), agrupar=False, exigir_promotor=False)
 
 
-def extraer_bonos(ruta, anio, avisos=None):
+def extraer_bonos(ruta, anio, avisos=None, nivel="promotor"):
     partes = [
-        _extraer_bonos_hoja(ruta, hoja, anio, avisos=avisos)
+        _extraer_bonos_hoja(ruta, hoja, anio, avisos=avisos, nivel=nivel)
         for hoja in _hojas_pagos_bonos(ruta)
     ]
     partes = [parte for parte in partes if parte is not None and not parte.empty]
@@ -578,7 +591,8 @@ def _columna_completa(df, nombre):
     return df.iloc[:, indice].tolist()
 
 
-def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
+def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None, nivel="promotor"):
+    nivel = _nivel_figura(nivel)
     df = pd.read_excel(ruta, sheet_name=hoja)
     n_filas = len(df)
     bases = _columna_completa(df, COLUMNA_BASE_BONOS) or [None] * n_filas
@@ -599,9 +613,13 @@ def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
     idx_importe = _indice_columna(df.columns, "Importe", ultima=False)
     idx_prom = _indice_columna(df.columns, "Promotoria")
     idx_prima = _indice_columna(df.columns, "Prima")
+    idx_agente = _indice_columna(df.columns, "Agente")
     if idx_importe is None:
         return pd.DataFrame(columns=COLUMNAS_DATOS)
-    if idx_prom is None and idx_prima is None:
+    if nivel == "agente":
+        if idx_agente is None:
+            return pd.DataFrame(columns=COLUMNAS_DATOS)
+    elif idx_prom is None and idx_prima is None:
         return pd.DataFrame(columns=COLUMNAS_DATOS)
     idx_ini = _indice_columna(df.columns, "Ini_Ren")
     idx_clasif = _indice_columna(df.columns, "Nueva clasif")
@@ -622,14 +640,19 @@ def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
         figura = _valor_pos(df, pos, idx_figura)
         if _es_vacio_bono(figura) and _es_vacio_bono(_valor_pos(df, pos, idx_importe)):
             continue
-        # Único filtro de figura: se omiten agentes; todo lo demás (promotor)
-        # entra a Datos. Misma regla para 2024, 2025 y 2026.
-        if _es_agente(figura):
-            continue
-        if not _es_promotor(figura):
-            if avisos is not None:
-                avisos.append(fila_aviso_bonos(df, pos))
-            continue
+        if nivel == "agente":
+            # Solo figura AGENTE / AGENTE CVD; el resto no entra.
+            if not _es_agente(figura):
+                continue
+        else:
+            # Único filtro de figura: se omiten agentes; todo lo demás (promotor)
+            # entra a Datos. Misma regla para 2024, 2025 y 2026.
+            if _es_agente(figura):
+                continue
+            if not _es_promotor(figura):
+                if avisos is not None:
+                    avisos.append(fila_aviso_bonos(df, pos))
+                continue
         valores_ramo = [_valor_pos(df, pos, indice) for indice in idx_ramo]
         if df.shape[1] > COL_EXCEL_RAMO_X:
             valores_ramo.append(_valor_pos(df, pos, COL_EXCEL_RAMO_X))
@@ -711,18 +734,24 @@ def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
         if anio_fila is None or mes is None:
             continue
 
-        clave_prom = _promotor(_valor_pos(df, pos, idx_prom))
-        if clave_prom is None:
-            clave_prom = _promotor(_valor_pos(df, pos, idx_prima))
-        if clave_prom is None:
+        if nivel == "agente":
+            clave_filtro = _promotor(_valor_pos(df, pos, idx_agente))
+            conducto = "AGENTE"
+        else:
+            clave_filtro = _promotor(_valor_pos(df, pos, idx_prom))
+            if clave_filtro is None:
+                clave_filtro = _promotor(_valor_pos(df, pos, idx_prima))
+            conducto = "PROMOTOR"
+        if clave_filtro is None:
             continue
         registros.append(
             {
                 "Año": anio_fila,
                 "Mes": mes,
-                "Conducto": "PROMOTOR",
-                "Promotor": clave_prom,
-                "Promotoria": clave_prom,
+                "Conducto": conducto,
+                "Promotor": clave_filtro,
+                "Clave": clave_filtro if nivel == "agente" else None,
+                "Promotoria": clave_filtro,
                 "Concepto": concepto,
                 "Ramo": ramo,
                 "Ini_Ren": ini,
@@ -733,7 +762,11 @@ def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None):
     return _filas(registros, exigir_promotor=False)
 
 
-def extraer_anp(ruta):
+def extraer_anp(ruta, nivel="promotor", avisos=None):
+    nivel = _nivel_figura(nivel)
+    # Detalle ANP solo trae clave de promotor; en modo agente no hay grano.
+    if nivel == "agente":
+        return pd.DataFrame(columns=COLUMNAS_DATOS)
     hojas = []
     try:
         hojas = _hojas(ruta)
@@ -802,7 +835,8 @@ def _mapear_titulo_prima(titulo):
     return None
 
 
-def extraer_primas(ruta):
+def extraer_primas(ruta, nivel="promotor"):
+    nivel = _nivel_figura(nivel)
     if not Path(ruta).exists():
         return pd.DataFrame(columns=COLUMNAS_DATOS)
     wb = load_workbook(ruta, data_only=True, read_only=True)
@@ -815,18 +849,26 @@ def extraer_primas(ruta):
     if len(filas) < 3:
         return pd.DataFrame(columns=COLUMNAS_DATOS)
     encabezado = filas[1]
+    # Layout Bases PP: [Año][Título/Promotor][Agente][1..12]
+    objetivo = "AGENTE" if nivel == "agente" else "PROMOTOR"
     registros = []
     for indice, valor in enumerate(encabezado):
-        if _norm_nombre(valor) != "PROMOTOR":
+        if _norm_nombre(valor) != objetivo:
             continue
-        anio = _a_entero(filas[0][indice - 1] if indice else None)
-        titulo = filas[0][indice] if indice < len(filas[0]) else None
+        if nivel == "agente":
+            anio = _a_entero(filas[0][indice - 2] if indice >= 2 else None)
+            titulo = filas[0][indice - 1] if indice >= 1 else None
+            col_meses = indice + 1
+        else:
+            anio = _a_entero(filas[0][indice - 1] if indice else None)
+            titulo = filas[0][indice] if indice < len(filas[0]) else None
+            col_meses = indice + 2
         mapeo = _mapear_titulo_prima(titulo or "")
         if not mapeo or anio is None:
             continue
         ramo, ini = mapeo
         meses = {}
-        col = indice + 2
+        col = col_meses
         while col < len(encabezado):
             mes = _a_entero(encabezado[col])
             if mes is None or not 1 <= mes <= 12:
@@ -836,8 +878,8 @@ def extraer_primas(ruta):
         for fila in filas[2:]:
             if indice >= len(fila):
                 continue
-            promotor = _promotor(fila[indice])
-            if promotor is None:
+            clave = _promotor(fila[indice])
+            if clave is None:
                 continue
             for col_mes, mes in meses.items():
                 if col_mes >= len(fila):
@@ -846,8 +888,10 @@ def extraer_primas(ruta):
                     {
                         "Año": anio,
                         "Mes": mes,
-                        "Promotor": promotor,
-                        "Promotoria": promotor,
+                        "Conducto": "AGENTE" if nivel == "agente" else None,
+                        "Promotor": clave,
+                        "Clave": clave if nivel == "agente" else None,
+                        "Promotoria": clave,
                         "Concepto": CONCEPTO_PRIMA,
                         "Ramo": ramo,
                         "Ini_Ren": ini,
@@ -858,28 +902,38 @@ def extraer_primas(ruta):
     return _filas(registros)
 
 
-def extraer_paquete(ruta, anio, actualizar_estado=None, avisos=None):
+def extraer_paquete(ruta, anio, actualizar_estado=None, avisos=None, nivel="promotor"):
+    nivel = _nivel_figura(nivel)
     if not ruta or not Path(ruta).exists():
         return pd.DataFrame(columns=COLUMNAS_DATOS)
     _avisar(actualizar_estado, f"Leyendo {Path(ruta).name}...", 20)
     existente = leer_datos_existente(ruta)
-    partes = [existente] if not existente.empty else []
-    partes.append(extraer_comision_base(ruta, anio))
-    partes.append(extraer_bonos(ruta, anio, avisos=avisos))
-    partes.append(extraer_anp(ruta))
-    partes.append(extraer_primas(ruta))
+    # Una hoja Datos ya consolidada suele ser de promotor; en modo agente
+    # no se reutiliza para no mezclar granos.
+    partes = []
+    if nivel == "promotor" and not existente.empty:
+        partes.append(existente)
+    partes.append(extraer_comision_base(ruta, anio, nivel=nivel))
+    partes.append(extraer_bonos(ruta, anio, avisos=avisos, nivel=nivel))
+    partes.append(extraer_anp(ruta, nivel=nivel, avisos=avisos))
+    partes.append(extraer_primas(ruta, nivel=nivel))
     partes = [parte for parte in partes if parte is not None and not parte.empty]
     if not partes:
         return pd.DataFrame(columns=COLUMNAS_DATOS)
     return _completar_columnas(pd.concat(partes, ignore_index=True))
 
 
-def consolidar_datos(paquetes, actualizar_estado=None, avisos=None):
+def consolidar_datos(paquetes, actualizar_estado=None, avisos=None, nivel="promotor"):
+    nivel = _nivel_figura(nivel)
     partes = []
     for anio, ruta in paquetes:
         if not ruta:
             continue
-        partes.append(extraer_paquete(ruta, anio, actualizar_estado, avisos=avisos))
+        partes.append(
+            extraer_paquete(
+                ruta, anio, actualizar_estado, avisos=avisos, nivel=nivel
+            )
+        )
     partes = [parte for parte in partes if not parte.empty]
     if not partes:
         return pd.DataFrame(columns=COLUMNAS_DATOS)
