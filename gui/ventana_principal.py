@@ -2709,17 +2709,11 @@ class VentanaPrincipal:
         self._mostrar_aviso_catalogo(avisos)
 
     def _aviso_fin_ingresos(self, ruta, avisos, nivel="promotor"):
-        if nivel == "agente":
-            detalle = (
-                "En la hoja Filtro elija TOTAL o un agente. "
-                "ANP no viene a nivel agente (Detalle solo tiene clave de promotor). "
-                "Año y mes de corte se pueden cambiar en Parametros."
-            )
-        else:
-            detalle = (
-                "En la hoja Filtro elija TOTAL o un promotor. "
-                "Año y mes de corte se pueden cambiar en Parametros."
-            )
+        figura = "agente" if nivel == "agente" else "promotor"
+        detalle = (
+            f"En la hoja Filtro elija TOTAL o un {figura}. "
+            "Año y mes de corte se pueden cambiar en Parametros."
+        )
         messagebox.showinfo(
             "CommiFlow",
             "Se generó Ingresos vs Ventas.\n\n"

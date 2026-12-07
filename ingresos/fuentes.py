@@ -762,11 +762,20 @@ def _extraer_bonos_hoja(ruta, hoja, anio, avisos=None, nivel="promotor"):
     return _filas(registros, exigir_promotor=False)
 
 
+def _columna_anp(columnas, *nombres):
+    for nombre in nombres:
+        if nombre in columnas:
+            return columnas[nombre]
+    return None
+
+
 def extraer_anp(ruta, nivel="promotor", avisos=None):
+    """ANP desde la hoja Detalle del CommiFlow / Base ANP.
+
+    Promotor: Clave_Promotor.
+    Agente: Clave Agente (columna G del Detalle pagado original).
+    """
     nivel = _nivel_figura(nivel)
-    # Detalle ANP solo trae clave de promotor; en modo agente no hay grano.
-    if nivel == "agente":
-        return pd.DataFrame(columns=COLUMNAS_DATOS)
     hojas = []
     try:
         hojas = _hojas(ruta)
@@ -774,7 +783,8 @@ def extraer_anp(ruta, nivel="promotor", avisos=None):
         return pd.DataFrame(columns=COLUMNAS_DATOS)
     nombre = None
     for hoja in hojas:
-        if _norm_nombre(hoja) == "DETALLE":
+        normalizada = _norm_nombre(hoja)
+        if normalizada == "DETALLE" or normalizada.startswith("DETALLE "):
             nombre = hoja
             break
     if nombre is None:
@@ -783,25 +793,41 @@ def extraer_anp(ruta, nivel="promotor", avisos=None):
     if df.empty:
         return pd.DataFrame(columns=COLUMNAS_DATOS)
     columnas = {_norm_nombre(col): col for col in df.columns}
-    col_prom = columnas.get("CLAVE_PROMOTOR") or columnas.get("PROMOTOR")
-    col_anio = columnas.get("ANIO_PAGO") or columnas.get("AÑO_PAGO") or columnas.get("AÑO")
-    col_mes = columnas.get("MES_PAGO") or columnas.get("MES")
-    col_ramo = columnas.get("RAMO_ANP") or columnas.get("RAMO")
-    col_monto = columnas.get("PNA")
-    if not all([col_prom, col_anio, col_mes, col_ramo, col_monto]):
+    if nivel == "agente":
+        col_clave = _columna_anp(
+            columnas, "CLAVE AGENTE", "CLAVE_AGENTE", "CLAVEAGENTE"
+        )
+        # Respaldo: columna G (índice 6) del Detalle pagado.
+        if col_clave is None and df.shape[1] > 6:
+            col_clave = df.columns[6]
+    else:
+        col_clave = _columna_anp(
+            columnas, "CLAVE_PROMOTOR", "CLAVE PROMOTOR", "PROMOTOR"
+        )
+    col_anio = _columna_anp(
+        columnas, "ANIO_PAGO", "ANO_PAGO", "AÑO_PAGO", "ANIO", "ANO", "AÑO"
+    )
+    col_mes = _columna_anp(columnas, "MES_PAGO", "MES")
+    col_ramo = _columna_anp(columnas, "RAMO_ANP", "RAMO ANP", "RAMO")
+    col_monto = _columna_anp(columnas, "PNA")
+    if not all([col_clave, col_anio, col_mes, col_ramo, col_monto]):
         return pd.DataFrame(columns=COLUMNAS_DATOS)
     registros = []
     for _, fila in df.iterrows():
         ramo = _ramo(fila.get(col_ramo))
         if not ramo:
             continue
-        clave_prom = _promotor(fila.get(col_prom))
+        clave = _promotor(fila.get(col_clave))
+        if clave is None:
+            continue
         registros.append(
             {
                 "Año": _a_entero(fila.get(col_anio)),
                 "Mes": _mes_numero(fila.get(col_mes)),
-                "Promotor": clave_prom,
-                "Promotoria": clave_prom,
+                "Conducto": "AGENTE" if nivel == "agente" else None,
+                "Promotor": clave,
+                "Clave": clave if nivel == "agente" else None,
+                "Promotoria": clave,
                 "Concepto": CONCEPTO_ANP,
                 "Ramo": ramo,
                 "Ini_Ren": None,

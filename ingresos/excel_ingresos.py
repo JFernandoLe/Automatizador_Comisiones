@@ -65,12 +65,17 @@ COLUMNAS_MES_H1 = (
 
 # Columnas de cada trimestre (+ separador izquierdo). Se ocultan si el corte
 # aún no alcanza ese trimestre: ene→solo 1Q; nov→1Q..4Q.
+# AG queda fuera del 4Q a propósito: es el separador permanente antes de YTD
+# cuando el 4Q está oculto (si no, YTD queda pegado al 3Q).
 TRIMESTRES_H1 = (
     (1, ("D", "E", "F", "G", "H", "I", "J", "K", "L")),
     (2, ("M", "N", "O", "P", "Q", "R", "S", "T", "U", "V")),
     (3, ("W", "X", "Y", "Z", "AA", "AB", "AC", "AD", "AE", "AF")),
-    (4, ("AG", "AH", "AI", "AJ", "AK", "AL", "AM", "AN", "AO", "AP")),
+    (4, ("AH", "AI", "AJ", "AK", "AL", "AM", "AN", "AO", "AP")),
 )
+
+# Filas separadoras sin concepto en C: no deben llevar fórmulas YTD.
+FILAS_SEPARADOR_H1 = (12, 20, 24, 32, 36, 40, 44)
 
 HOJA1_HOJAS = {
     10: (CONCEPTO_ANP, "VIDA", None),
@@ -114,7 +119,8 @@ HOJA1_PADRES = {
     21: (22, 23),
 }
 
-HOJA1_YTD = (("AQ", -1), ("AR", 0))
+# YTD AQ/AR/AS viven en la plantilla (=SUM de totales de trimestre).
+# Solo se actualiza el encabezado; no se reescriben las fórmulas de datos.
 
 # (fila, concepto, ramo, ini, prima_fila)
 HOJA2_BLOQUES = (
@@ -489,11 +495,19 @@ def _aplicar_visibilidad_trimestres(ws, mes_corte):
             ws.column_dimensions[col].hidden = ocultar
 
 
+def _limpiar_ytd_separadores(ws):
+    """Quita sumas YTD pegadas en filas en blanco entre bloques."""
+    for fila in FILAS_SEPARADOR_H1:
+        for col in ("AQ", "AR", "AS"):
+            ws[f"{col}{fila}"] = None
+
+
 def _aplicar_tablero(ws, anio, mes_corte, nivel="promotor"):
     lista = ",".join(f'"{nombre}"' for nombre in MESES_NOMBRE)
     ytd_mes = f'=CONCATENATE("YTD ",CHOOSE(Parametros!$B$2,{lista}))'
     ws["B1"] = ytd_mes
-    # Encabezado YTD (AQ7:AS7); 4Q queda en AH7:AP7.
+    # Encabezado YTD (AQ7:AS7); 4Q queda en AH7:AP7. Las fórmulas YTD de
+    # datos se dejan como en la plantilla (suma de totales de trimestre).
     ws["AQ7"] = ytd_mes
     ws["AH7"] = "4Q"
     ws["C3"] = "TOTAL"
@@ -524,23 +538,18 @@ def _aplicar_tablero(ws, anio, mes_corte, nivel="promotor"):
                     _anio_param(offset), mes, concepto, ramo, ini
                 )
             ws[f"{col}{fila}"].number_format = FORMATO_MONTO
-        for col, offset in HOJA1_YTD:
-            ws[f"{col}{fila}"] = _formula_suma(
-                _anio_param(offset),
-                '"<="&Parametros!$B$2',
-                concepto,
-                ramo,
-                ini,
-            )
-            ws[f"{col}{fila}"].number_format = FORMATO_MONTO
 
-    columnas_padre = [col for col, _mes, _off in COLUMNAS_MES_H1] + ["AQ", "AR"]
+    # Solo meses (no AQ/AR): el YTD de la plantilla ya suma G/Q/AA/AK.
+    columnas_padre = [col for col, _mes, _off in COLUMNAS_MES_H1]
     for fila, hijos in HOJA1_PADRES.items():
         for col in columnas_padre:
             ws[f"{col}{fila}"] = "=" + "+".join(f"{col}{hijo}" for hijo in hijos)
             ws[f"{col}{fila}"].number_format = FORMATO_MONTO
 
+    _limpiar_ytd_separadores(ws)
     _aplicar_visibilidad_trimestres(ws, mes_corte)
+    # Separador AG siempre visible entre el último trimestre mostrado y YTD.
+    ws.column_dimensions["AG"].hidden = False
     _formatear_tablero(ws)
 
     etiqueta = "Agente" if nivel == "agente" else "Promotor"
