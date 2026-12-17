@@ -129,7 +129,12 @@ class VentanaPrincipal:
         self.archivos_anp = []
         self.archivos_anp_anterior = []
         self.archivos_anp_dos = []
-        self.archivos_ingresos = {"actual": None, "anterior": None, "dos": None}
+        self.archivos_ingresos = {
+            "actual": None,
+            "anterior": None,
+            "dos": None,
+            "dist": None,
+        }
         self.anio_ingresos = tk.IntVar(value=datetime.now().year)
         self.mes_corte_ingresos = tk.IntVar(value=datetime.now().month)
         self.nivel_ingresos = tk.StringVar(value="promotor")
@@ -1622,10 +1627,13 @@ class VentanaPrincipal:
                 "Confirme el año, el mes de corte y el nivel (Promotor por defecto).",
                 "El CommiFlow del año actual se carga solo al terminar la pestaña 5. "
                 "Si lo generó en otra sesión, selecciónelo.",
+                "Opcional: cargue Distribución Comercial solo si quiere el nombre "
+                "del promotor o del agente. El CommiFlow no trae esos nombres.",
                 "Pulse «Generar Ingresos vs Ventas».",
             ),
             nota="Si en las pestañas 1 a 4 cargó los archivos de años anteriores, el "
-            "CommiFlow ya los trae y NO necesita cargar los Excel opcionales.",
+            "CommiFlow ya los trae y NO necesita cargar los Excel opcionales. "
+            "Sin Distribución Comercial la hoja Promotores queda solo con la clave.",
         )
 
         params = tk.Frame(contenido, bg=COLORES["fondo"])
@@ -1696,6 +1704,22 @@ class VentanaPrincipal:
             etiquetas=("opcional",),
         )
 
+        crear_seccion(
+            contenido,
+            "Nombres (opcional)",
+            "El CommiFlow solo trae claves. Para llenar el nombre, cargue aquí "
+            "Distribución Comercial: clave en la columna B y nombre en la J. "
+            "Si ya la cargó en la pestaña 2, no hace falta repetirla.",
+        )
+        self.entrada_ing_dist = crear_selector_archivo(
+            contenido,
+            "Distribución Comercial",
+            lambda: self._seleccionar_archivo_ingresos("dist"),
+            ayuda="Solo para el nombre en la hoja Promotores. "
+            "Clave en columna B, nombre en columna J.",
+            etiquetas=("opcional",),
+        )
+
         self.boton_ingresos = crear_boton_primario(
             contenido,
             "Generar Ingresos vs Ventas",
@@ -1713,6 +1737,7 @@ class VentanaPrincipal:
             "actual": self.entrada_ing_actual,
             "anterior": self.entrada_ing_anterior,
             "dos": self.entrada_ing_dos,
+            "dist": self.entrada_ing_dist,
         }
         reemplazar_texto(entradas[clave], archivo)
 
@@ -3238,11 +3263,15 @@ class VentanaPrincipal:
             f"Iniciando Ingresos vs Ventas ({etiqueta})...", 0
         )
         try:
+            ruta_dist = self.archivos_ingresos.get("dist") or self.archivos_fase2.get(
+                "dist"
+            )
             hojas_dist = None
-            try:
-                hojas_dist = self._hojas_fase2("dist", opcional=True)
-            except ValueError:
-                hojas_dist = None
+            if ruta_dist and ruta_dist == self.archivos_fase2.get("dist"):
+                try:
+                    hojas_dist = self._hojas_fase2("dist", opcional=True)
+                except ValueError:
+                    hojas_dist = None
             ruta, avisos, rutas_csv = generar_ingresos(
                 anio,
                 mes,
@@ -3252,7 +3281,7 @@ class VentanaPrincipal:
                 ruta_salida=ruta_salida,
                 ruta_plantilla=str(RUTA_PLANTILLA),
                 actualizar_estado=self.actualizar_estado,
-                ruta_dist=self.archivos_fase2.get("dist"),
+                ruta_dist=ruta_dist,
                 hojas_dist=hojas_dist,
                 nivel=nivel,
             )
