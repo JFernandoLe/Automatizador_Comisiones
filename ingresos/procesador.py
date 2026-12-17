@@ -54,7 +54,7 @@ def generar_ingresos(
         nivel=nivel,
     )
     avisar("Llenando plantilla...", 72)
-    ruta = llenar_plantilla(
+    ruta, rutas_csv = llenar_plantilla(
         plantilla,
         ruta_salida,
         datos,
@@ -65,4 +65,4 @@ def generar_ingresos(
         nivel=nivel,
     )
     avisar("Ingresos vs Ventas generado", 100)
-    return ruta, avisos
+    return ruta, avisos, rutas_csv

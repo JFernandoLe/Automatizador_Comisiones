@@ -1,4 +1,6 @@
+import csv
 import shutil
+from pathlib import Path
 
 from openpyxl import load_workbook
 from openpyxl.formatting.rule import FormatObject, IconSet, Rule
@@ -415,16 +417,12 @@ def _mapa_nombres_desde_dist(ruta_dist, hojas_dist, nivel="promotor"):
     return mapa
 
 
-def _escribir_promotores(wb, claves, nombres=None, nivel="promotor"):
-    if "Promotores" in wb.sheetnames:
-        del wb["Promotores"]
-    ws = wb.create_sheet("Promotores", 1)
-    ws["A1"] = "Clave"
-    ws["B1"] = "Nombre"
-    ws["A2"] = "TOTAL"
-    ws["B2"] = (
+def _filas_promotores(claves, nombres=None, nivel="promotor"):
+    """Misma lista que la hoja Promotores: TOTAL y luego las claves."""
+    etiqueta_total = (
         "Todos los agentes" if nivel == "agente" else "Todos los promotores"
     )
+    filas = [("TOTAL", etiqueta_total)]
     nombres = nombres or {}
     unicos = []
     vistos = set()
@@ -433,13 +431,25 @@ def _escribir_promotores(wb, claves, nombres=None, nivel="promotor"):
             continue
         vistos.add(clave)
         unicos.append(clave)
-    for offset, clave in enumerate(sorted(unicos, key=lambda valor: (str(type(valor)), str(valor)))):
-        ws.cell(row=3 + offset, column=1, value=clave)
+    for clave in sorted(unicos, key=lambda valor: (str(type(valor)), str(valor))):
         clave_busqueda = _a_clave_promotor(clave)
-        nombre = nombres.get(clave_busqueda) or nombres.get(clave)
+        nombre = nombres.get(clave_busqueda) or nombres.get(clave) or ""
+        filas.append((clave, nombre))
+    return filas
+
+
+def _escribir_promotores(wb, claves, nombres=None, nivel="promotor"):
+    if "Promotores" in wb.sheetnames:
+        del wb["Promotores"]
+    ws = wb.create_sheet("Promotores", 1)
+    ws["A1"] = "Clave"
+    ws["B1"] = "Nombre"
+    filas = _filas_promotores(claves, nombres=nombres, nivel=nivel)
+    for offset, (clave, nombre) in enumerate(filas):
+        ws.cell(row=2 + offset, column=1, value=clave)
         if nombre:
-            ws.cell(row=3 + offset, column=2, value=nombre)
-    ultima = max(2, 2 + len(unicos))
+            ws.cell(row=2 + offset, column=2, value=nombre)
+    ultima = max(2, 1 + len(filas))
     tabla = Table(displayName="Promotores", ref=f"A1:B{ultima}")
     tabla.tableStyleInfo = TableStyleInfo(name="TableStyleMedium2", showRowStripes=True)
     ws.add_table(tabla)
@@ -468,6 +478,40 @@ def _escribir_datos(wb, df):
     anchos = (10, 8, 12, 14, 14, 14, 14, 10, 16, 16, 22)
     for letra_col, ancho in zip("ABCDEFGHIJK", anchos):
         ws.column_dimensions[letra_col].width = ancho
+
+
+def _valor_csv(valor):
+    if pd_isna(valor):
+        return ""
+    return valor
+
+
+def _exportar_csv_dashboard(ruta_salida, df_datos, claves, nombres, nivel):
+    """Dos CSV junto al Excel: Datos y Promotores, para el dashboard.
+
+    Un CSV no admite hojas; se guardan por separado con el mismo nombre base.
+    """
+    base = Path(ruta_salida)
+    carpeta = base.parent
+    stem = base.stem
+    ruta_datos = carpeta / f"{stem} - Datos.csv"
+    ruta_promotores = carpeta / f"{stem} - Promotores.csv"
+
+    with ruta_datos.open("w", encoding="utf-8-sig", newline="") as archivo:
+        writer = csv.writer(archivo)
+        writer.writerow(list(COLUMNAS_DATOS))
+        if df_datos is not None and not df_datos.empty:
+            trabajo = df_datos[COLUMNAS_DATOS]
+            for fila in trabajo.itertuples(index=False, name=None):
+                writer.writerow([_valor_csv(valor) for valor in fila])
+
+    with ruta_promotores.open("w", encoding="utf-8-sig", newline="") as archivo:
+        writer = csv.writer(archivo)
+        writer.writerow(["Clave", "Nombre"])
+        for clave, nombre in _filas_promotores(claves, nombres=nombres, nivel=nivel):
+            writer.writerow([_valor_csv(clave), _valor_csv(nombre)])
+
+    return str(ruta_datos), str(ruta_promotores)
 
 
 def pd_isna(valor):
@@ -865,4 +909,7 @@ def llenar_plantilla(
             wb[nombre].sheet_view.showGridLines = nombre in {"Parametros", "Promotores", "Datos"}
     wb.active = wb.sheetnames.index(HOJA_TABLERO)
     wb.save(ruta_salida)
-    return str(ruta_salida)
+    rutas_csv = _exportar_csv_dashboard(
+        ruta_salida, df_datos, claves, nombres, nivel
+    )
+    return str(ruta_salida), rutas_csv

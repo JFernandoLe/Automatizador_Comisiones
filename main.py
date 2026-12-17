@@ -8,7 +8,6 @@ def _preparar_entorno():
         os.chdir(Path(sys.executable).resolve().parent)
         try:
             import ctypes
-
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
                 "MetLife.CommiFlow"
             )

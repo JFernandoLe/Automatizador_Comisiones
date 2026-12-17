@@ -2708,17 +2708,22 @@ class VentanaPrincipal:
         )
         self._mostrar_aviso_catalogo(avisos)
 
-    def _aviso_fin_ingresos(self, ruta, avisos, nivel="promotor"):
+    def _aviso_fin_ingresos(self, ruta, avisos, nivel="promotor", rutas_csv=None):
         figura = "agente" if nivel == "agente" else "promotor"
         detalle = (
             f"En la hoja Filtro elija TOTAL o un {figura}. "
             "Año y mes de corte se pueden cambiar en Parametros."
         )
+        csvs = "\n".join(rutas_csv or [])
+        bloque_csv = (
+            f"\n\nCSV para el dashboard:\n{csvs}" if csvs else ""
+        )
         messagebox.showinfo(
             "CommiFlow",
             "Se generó Ingresos vs Ventas.\n\n"
             f"{ruta}\n\n"
-            f"{detalle}",
+            f"{detalle}"
+            f"{bloque_csv}",
         )
         self._mostrar_aviso_catalogo(avisos)
 
@@ -3236,7 +3241,7 @@ class VentanaPrincipal:
                 hojas_dist = self._hojas_fase2("dist", opcional=True)
             except ValueError:
                 hojas_dist = None
-            ruta, avisos = generar_ingresos(
+            ruta, avisos, rutas_csv = generar_ingresos(
                 anio,
                 mes,
                 self.archivos_ingresos.get("actual"),
@@ -3251,9 +3256,12 @@ class VentanaPrincipal:
             )
             self.actualizar_estado("Ingresos vs Ventas generado", 100, "ok")
             avisos_copia = list(avisos or [])
+            csvs_copia = list(rutas_csv or [])
             self.root.after(
                 0,
-                lambda: self._aviso_fin_ingresos(ruta, avisos_copia, nivel),
+                lambda: self._aviso_fin_ingresos(
+                    ruta, avisos_copia, nivel, csvs_copia
+                ),
             )
         except Exception as error:
             self._manejar_error(error)

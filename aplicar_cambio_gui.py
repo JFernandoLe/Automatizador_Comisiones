@@ -20,6 +20,7 @@ for anterior, nuevo in cambios:
         raise RuntimeError('No se encontro un bloque esperado. No se modifico el archivo.')
     texto = texto.replace(anterior, nuevo, 1)
 
+
 respaldo = ruta.with_name('ventana_principal_antes_catalogos.py')
 respaldo.write_text(ruta.read_text(encoding='utf-8'), encoding='utf-8')
 ruta.write_text(texto, encoding='utf-8')
