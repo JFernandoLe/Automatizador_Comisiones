@@ -2741,7 +2741,7 @@ class VentanaPrincipal:
         )
         archivos_csv = "\n".join(rutas_csv or [])
         bloque_csv = (
-            f"\n\nCSV para el dashboard (Datos y Promotores):\n{archivos_csv}"
+            f"\n\nLibro para el dashboard (hojas Datos y Promotores):\n{archivos_csv}"
             if archivos_csv
             else ""
         )

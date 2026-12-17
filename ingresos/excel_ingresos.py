@@ -1,8 +1,7 @@
-import csv
 import shutil
 from pathlib import Path
 
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.formatting.rule import FormatObject, IconSet, Rule
 from openpyxl.styles import Alignment, Border, Side
 from openpyxl.utils import get_column_letter
@@ -509,32 +508,18 @@ def _escribir_datos(wb, df):
         ws.column_dimensions[letra_col].width = ancho
 
 
-def _valor_csv(valor):
-    if pd_isna(valor):
-        return ""
-    return valor
-
-
-def _exportar_csv_dashboard(ruta_salida, df_datos, claves, nombres, nivel):
-    """Un CSV para el dashboard, con Datos y Promotores en la columna Hoja."""
+def _exportar_libro_dashboard(ruta_salida, df_datos, claves, nombres, nivel):
+    """Libro aparte con las mismas hojas Datos y Promotores del reporte."""
     base = Path(ruta_salida)
-    ruta_csv = base.with_name(f"{base.stem} - Dashboard.csv")
-    columnas = ["Hoja", *COLUMNAS_DATOS, "Nombre"]
-    indice_clave = COLUMNAS_DATOS.index("Clave")
-
-    with ruta_csv.open("w", encoding="utf-8-sig", newline="") as archivo:
-        writer = csv.writer(archivo)
-        writer.writerow(columnas)
-        if df_datos is not None and not df_datos.empty:
-            trabajo = df_datos[COLUMNAS_DATOS]
-            for fila in trabajo.itertuples(index=False, name=None):
-                writer.writerow(["Datos", *[_valor_csv(valor) for valor in fila], ""])
-        for clave, nombre in _filas_promotores(claves, nombres=nombres, nivel=nivel):
-            fila = [""] * len(COLUMNAS_DATOS)
-            fila[indice_clave] = _valor_csv(clave)
-            writer.writerow(["Promotores", *fila, _valor_csv(nombre)])
-
-    return (str(ruta_csv),)
+    ruta = base.with_name(f"{base.stem} - Dashboard.xlsx")
+    wb = Workbook()
+    _escribir_promotores(wb, claves, nombres=nombres, nivel=nivel)
+    _escribir_datos(wb, df_datos)
+    if "Sheet" in wb.sheetnames:
+        del wb["Sheet"]
+    wb.active = wb.sheetnames.index("Datos")
+    wb.save(ruta)
+    return (str(ruta),)
 
 
 def pd_isna(valor):
@@ -932,7 +917,7 @@ def llenar_plantilla(
             wb[nombre].sheet_view.showGridLines = nombre in {"Parametros", "Promotores", "Datos"}
     wb.active = wb.sheetnames.index(HOJA_TABLERO)
     wb.save(ruta_salida)
-    rutas_csv = _exportar_csv_dashboard(
+    rutas_dashboard = _exportar_libro_dashboard(
         ruta_salida, df_datos, claves, nombres, nivel
     )
-    return str(ruta_salida), rutas_csv
+    return str(ruta_salida), rutas_dashboard
