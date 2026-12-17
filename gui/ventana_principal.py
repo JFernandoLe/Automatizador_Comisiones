@@ -2714,9 +2714,11 @@ class VentanaPrincipal:
             f"En la hoja Filtro elija TOTAL o un {figura}. "
             "Año y mes de corte se pueden cambiar en Parametros."
         )
-        csvs = "\n".join(rutas_csv or [])
+        libros = "\n".join(rutas_csv or [])
         bloque_csv = (
-            f"\n\nCSV para el dashboard:\n{csvs}" if csvs else ""
+            f"\n\nLibro para el dashboard (hojas Datos y Promotores):\n{libros}"
+            if libros
+            else ""
         )
         messagebox.showinfo(
             "CommiFlow",

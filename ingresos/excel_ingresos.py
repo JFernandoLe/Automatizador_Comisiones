@@ -1,8 +1,7 @@
-import csv
 import shutil
 from pathlib import Path
 
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.formatting.rule import FormatObject, IconSet, Rule
 from openpyxl.styles import Alignment, Border, Side
 from openpyxl.utils import get_column_letter
@@ -384,36 +383,65 @@ def _a_clave_promotor(valor):
         return texto or None
 
 
+def _hojas_dist(ruta_dist, hojas_dist):
+    hojas = [hoja for hoja in (hojas_dist or []) if hoja]
+    if hojas:
+        return hojas
+    from servicios.excel import obtener_hojas
+
+    return list(obtener_hojas(ruta_dist))
+
+
+def _columna_nombre_dist(df):
+    """Columna J. Si la primera fila trae un encabezado Nombre, usa esa."""
+    if df.shape[1] < 1:
+        return None
+    for indice in range(df.shape[1]):
+        texto = str(df.iat[0, indice]).strip().upper()
+        if texto == "NOMBRE" or texto.startswith("NOMBRE "):
+            return indice
+    if df.shape[1] > 9:
+        return 9
+    return None
+
+
 def _mapa_nombres_desde_dist(ruta_dist, hojas_dist, nivel="promotor"):
     """Nombres desde Distribución Comercial.
 
-    Promotor: columna B → nombre en J.
-    Agente: columna A → nombre en J (mejor esfuerzo; si no hay, queda la clave).
+    Promotor: clave en columna B, nombre en columna J.
+    Agente: clave en columna A, nombre en columna J.
+    Si no hay hojas marcadas, se leen todas las del archivo.
     """
-    if not ruta_dist or not hojas_dist:
+    if not ruta_dist:
         return {}
     from servicios.excel import leer_hojas_seleccionadas
 
     try:
-        df = leer_hojas_seleccionadas(ruta_dist, hojas_dist, header=None)
+        hojas = _hojas_dist(ruta_dist, hojas_dist)
+        if not hojas:
+            return {}
+        df = leer_hojas_seleccionadas(ruta_dist, hojas, header=None)
     except Exception:
         return {}
-    if df is None or df.empty or df.shape[1] < 10:
+    if df is None or df.empty:
         return {}
+    col_nombre = _columna_nombre_dist(df)
     col_clave = 0 if nivel == "agente" else 1
+    if col_nombre is None or df.shape[1] <= col_clave:
+        return {}
     mapa = {}
     for pos in range(len(df)):
         clave = _a_clave_promotor(df.iat[pos, col_clave])
         if clave is None:
             continue
-        nombre = df.iat[pos, 9]  # columna J
+        nombre = df.iat[pos, col_nombre]
         if nombre is None or (isinstance(nombre, float) and pd_isna(nombre)):
             continue
         texto = str(nombre).strip()
-        if not texto or texto.upper() in {"NAN", "NONE"}:
+        if not texto or texto.upper() in {"NAN", "NONE", "NOMBRE"}:
             continue
-        if clave not in mapa:
-            mapa[clave] = texto
+        mapa.setdefault(clave, texto)
+        mapa.setdefault(str(clave), texto)
     return mapa
 
 
@@ -480,38 +508,24 @@ def _escribir_datos(wb, df):
         ws.column_dimensions[letra_col].width = ancho
 
 
-def _valor_csv(valor):
-    if pd_isna(valor):
-        return ""
-    return valor
-
-
-def _exportar_csv_dashboard(ruta_salida, df_datos, claves, nombres, nivel):
-    """Dos CSV junto al Excel: Datos y Promotores, para el dashboard.
-
-    Un CSV no admite hojas; se guardan por separado con el mismo nombre base.
-    """
+def _exportar_libro_dashboard(ruta_salida, df_datos, claves, nombres, nivel):
+    """Un Excel aparte, con las hojas Datos y Promotores, para el dashboard."""
     base = Path(ruta_salida)
-    carpeta = base.parent
-    stem = base.stem
-    ruta_datos = carpeta / f"{stem} - Datos.csv"
-    ruta_promotores = carpeta / f"{stem} - Promotores.csv"
-
-    with ruta_datos.open("w", encoding="utf-8-sig", newline="") as archivo:
-        writer = csv.writer(archivo)
-        writer.writerow(list(COLUMNAS_DATOS))
-        if df_datos is not None and not df_datos.empty:
-            trabajo = df_datos[COLUMNAS_DATOS]
-            for fila in trabajo.itertuples(index=False, name=None):
-                writer.writerow([_valor_csv(valor) for valor in fila])
-
-    with ruta_promotores.open("w", encoding="utf-8-sig", newline="") as archivo:
-        writer = csv.writer(archivo)
-        writer.writerow(["Clave", "Nombre"])
-        for clave, nombre in _filas_promotores(claves, nombres=nombres, nivel=nivel):
-            writer.writerow([_valor_csv(clave), _valor_csv(nombre)])
-
-    return str(ruta_datos), str(ruta_promotores)
+    ruta = base.with_name(f"{base.stem} - Dashboard.xlsx")
+    wb = Workbook()
+    ws_datos = wb.active
+    ws_datos.title = "Datos"
+    ws_datos.append(list(COLUMNAS_DATOS))
+    if df_datos is not None and not df_datos.empty:
+        trabajo = df_datos[COLUMNAS_DATOS]
+        for fila in trabajo.itertuples(index=False, name=None):
+            ws_datos.append([None if pd_isna(valor) else valor for valor in fila])
+    ws_prom = wb.create_sheet("Promotores")
+    ws_prom.append(["Clave", "Nombre"])
+    for clave, nombre in _filas_promotores(claves, nombres=nombres, nivel=nivel):
+        ws_prom.append([clave, nombre or None])
+    wb.save(ruta)
+    return str(ruta)
 
 
 def pd_isna(valor):
@@ -909,7 +923,7 @@ def llenar_plantilla(
             wb[nombre].sheet_view.showGridLines = nombre in {"Parametros", "Promotores", "Datos"}
     wb.active = wb.sheetnames.index(HOJA_TABLERO)
     wb.save(ruta_salida)
-    rutas_csv = _exportar_csv_dashboard(
+    ruta_dashboard = _exportar_libro_dashboard(
         ruta_salida, df_datos, claves, nombres, nivel
     )
-    return str(ruta_salida), rutas_csv
+    return str(ruta_salida), (ruta_dashboard,)
