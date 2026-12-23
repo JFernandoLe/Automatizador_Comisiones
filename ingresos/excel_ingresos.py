@@ -1,4 +1,5 @@
 import shutil
+from copy import copy
 from pathlib import Path
 
 from openpyxl import Workbook, load_workbook
@@ -67,12 +68,12 @@ COLUMNAS_MES_H1 = (
 # Columnas de cada trimestre (+ separador izquierdo). Se ocultan si el corte
 # aún no alcanza ese trimestre: ene→solo 1Q; nov→1Q..4Q.
 # AG queda fuera del 4Q a propósito: es el separador permanente antes de YTD
-# cuando el 4Q está oculto (si no, YTD queda pegado al 3Q).
+# cuando el 4Q está oculto. Con 4Q visible, AQ es el separador entre AP y el YTD.
 TRIMESTRES_H1 = (
     (1, ("D", "E", "F", "G", "H", "I", "J", "K", "L")),
     (2, ("M", "N", "O", "P", "Q", "R", "S", "T", "U", "V")),
     (3, ("W", "X", "Y", "Z", "AA", "AB", "AC", "AD", "AE", "AF")),
-    (4, ("AH", "AI", "AJ", "AK", "AL", "AM", "AN", "AO", "AP")),
+    (4, ("AH", "AI", "AJ", "AK", "AL", "AM", "AN", "AO", "AP", "AQ")),
 )
 
 # Filas separadoras sin concepto en C: no deben llevar fórmulas YTD.
@@ -120,7 +121,8 @@ HOJA1_PADRES = {
     21: (22, 23),
 }
 
-# YTD AQ/AR/AS viven en la plantilla (=SUM de totales de trimestre).
+# YTD AR/AS/AT viven en la plantilla (=SUM de totales de trimestre).
+# AQ queda libre como separador entre el crecimiento del 4Q y el YTD.
 # Solo se actualiza el encabezado; no se reescriben las fórmulas de datos.
 
 # (fila, concepto, ramo, ini, prima_fila)
@@ -233,10 +235,10 @@ COLUMNAS_MONTO_H1 = (
     "AM",
     "AN",
     "AO",
-    "AQ",
     "AR",
+    "AS",
 )
-COLUMNAS_CRECIMIENTO_H1 = ("L", "V", "AF", "AP", "AS")
+COLUMNAS_CRECIMIENTO_H1 = ("L", "V", "AF", "AP", "AT")
 FILAS_DATOS_H2 = (9, 10, 11, 12, 14, 17, 18, 19, 21, 24, 25, 26, 28)
 RANGOS_ICONOS_H2 = ((9, 14), (17, 21), (24, 28))
 COLUMNAS_MONTO_H2 = (
@@ -548,19 +550,45 @@ def _aplicar_visibilidad_trimestres(ws, mes_corte):
 
 
 def _limpiar_ytd_separadores(ws):
-    """Quita sumas YTD pegadas en filas en blanco entre bloques."""
+    """Quita sumas de filas en blanco entre bloques (4Q y YTD)."""
     for fila in FILAS_SEPARADOR_H1:
-        for col in ("AQ", "AR", "AS"):
+        for col in ("AK", "AO", "AP", "AR", "AS", "AT"):
             ws[f"{col}{fila}"] = None
+
+
+def _copiar_estilo_celda(origen, destino):
+    destino.font = copy(origen.font)
+    destino.fill = copy(origen.fill)
+    destino.border = copy(origen.border)
+    destino.alignment = copy(origen.alignment)
+    destino.number_format = origen.number_format
+
+
+def _aplicar_estilo_4q(ws):
+    """Copia el formato del 3Q al 4Q: meses, 2025, 2026 y crecimiento."""
+    pares = (
+        ("X", "AH"),
+        ("Y", "AI"),
+        ("Z", "AJ"),
+        ("AA", "AK"),
+        ("AB", "AL"),
+        ("AC", "AM"),
+        ("AD", "AN"),
+        ("AE", "AO"),
+        ("AF", "AP"),
+    )
+    for fila in range(7, 52):
+        for origen, destino in pares:
+            _copiar_estilo_celda(ws[f"{origen}{fila}"], ws[f"{destino}{fila}"])
 
 
 def _aplicar_tablero(ws, anio, mes_corte, nivel="promotor"):
     lista = ",".join(f'"{nombre}"' for nombre in MESES_NOMBRE)
     ytd_mes = f'=CONCATENATE("YTD ",CHOOSE(Parametros!$B$2,{lista}))'
     ws["B1"] = ytd_mes
-    # Encabezado YTD (AQ7:AS7); 4Q queda en AH7:AP7. Las fórmulas YTD de
-    # datos se dejan como en la plantilla (suma de totales de trimestre).
-    ws["AQ7"] = ytd_mes
+    # Encabezado YTD (AR7:AT7); 4Q queda en AH7:AP7 y AQ es el separador.
+    # Las fórmulas YTD de datos se dejan como en la plantilla.
+    ws["AR7"] = ytd_mes
     ws["AH7"] = "4Q"
     ws["C3"] = "TOTAL"
     total_label = "Todos los agentes" if nivel == "agente" else "Todos los promotores"
@@ -577,8 +605,8 @@ def _aplicar_tablero(ws, anio, mes_corte, nivel="promotor"):
     ws["AE8"] = "=Parametros!$B$1"
     ws["AK8"] = "=Parametros!$B$4"
     ws["AO8"] = "=Parametros!$B$1"
-    ws["AQ8"] = "=Parametros!$B$4"
-    ws["AR8"] = "=Parametros!$B$1"
+    ws["AR8"] = "=Parametros!$B$4"
+    ws["AS8"] = "=Parametros!$B$1"
 
     for fila, (concepto, ramo, ini) in HOJA1_HOJAS.items():
         for col, mes, offset in COLUMNAS_MES_H1:
@@ -591,13 +619,14 @@ def _aplicar_tablero(ws, anio, mes_corte, nivel="promotor"):
                 )
             ws[f"{col}{fila}"].number_format = FORMATO_MONTO
 
-    # Solo meses (no AQ/AR): el YTD de la plantilla ya suma G/Q/AA/AK.
+    # Solo meses: el YTD de la plantilla ya suma G/Q/AA/AK.
     columnas_padre = [col for col, _mes, _off in COLUMNAS_MES_H1]
     for fila, hijos in HOJA1_PADRES.items():
         for col in columnas_padre:
             ws[f"{col}{fila}"] = "=" + "+".join(f"{col}{hijo}" for hijo in hijos)
             ws[f"{col}{fila}"].number_format = FORMATO_MONTO
 
+    _aplicar_estilo_4q(ws)
     _limpiar_ytd_separadores(ws)
     _aplicar_visibilidad_trimestres(ws, mes_corte)
     # Separador AG siempre visible entre el último trimestre mostrado y YTD.

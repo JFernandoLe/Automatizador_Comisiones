@@ -367,7 +367,7 @@ def generar_comision_fase2(
         df_base=tabla_base,
         df_base_anterior=tabla_base_anterior,
         df_base_dos_anios=tabla_base_dos,
-    )
+    ) 
     _avisar(actualizar_estado, "Fase 2 generada", 100)
     print(
         f"VIDA filas: {len(tabla_vida):,} | GMM filas: {len(tabla_gmm):,} | "
